@@ -32,12 +32,18 @@ export function buildAiPayload(profile: DatasetProfile, options: PayloadOptions 
     return true;
   });
 
+  const sanitizeHeaderForPrompt = (raw: string): string =>
+    raw.replace(/<\/?DATA_SUMMARY>/gi, '[TAG_STRIPPED]').replace(/\r?\n/g, ' ');
+
   const excludedColNames = profile.columns
     .filter((col) => !activeColumns.includes(col))
-    .map((col) => col.isPiiSuspect ? `${col.name} (PII Flag)` : col.name);
+    .map((col) => {
+      const safeName = sanitizeHeaderForPrompt(col.name);
+      return col.isPiiSuspect ? `${safeName} (PII Flag)` : safeName;
+    });
 
   let payload = `<DATA_SUMMARY>\n`;
-  payload += `File: ${profile.fileName}\n`;
+  payload += `File: ${sanitizeHeaderForPrompt(profile.fileName)}\n`;
   payload += `Total Rows: ${profile.rowCount}\n`;
   payload += `Total Columns: ${profile.columnCount}\n`;
   const dupLabel = profile.duplicateRowCountExact === false ? `≈ ${profile.duplicateRowCount} (approx)` : `${profile.duplicateRowCount}`;
@@ -50,7 +56,7 @@ export function buildAiPayload(profile: DatasetProfile, options: PayloadOptions 
   payload += `\nColumns Profile (${activeColumns.length} included):\n`;
 
   for (const col of activeColumns) {
-    payload += `\n- Column: "${col.name}"\n`;
+    payload += `\n- Column: "${sanitizeHeaderForPrompt(col.name)}"\n`;
     payload += `  Type: ${col.type.toUpperCase()}\n`;
     payload += `  Missing Count: ${col.missingCount} (${col.missingPercentage}%)\n`;
     const uniqueLabel = col.uniqueCountExact === false ? `≈ ${col.uniqueCount} (approx)` : `${col.uniqueCount}`;

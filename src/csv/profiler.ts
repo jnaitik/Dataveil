@@ -1,4 +1,5 @@
 import { createStreamingFindingCollector, type DataFinding } from './findings';
+import { validateColumnPii, type ColumnPiiReport } from './checksumValidators';
 
 export type InferredColumnType = 'number' | 'text' | 'date' | 'boolean' | 'mixed';
 
@@ -38,6 +39,7 @@ export interface ColumnProfile {
   numericStats?: NumericStats;
   topCategories?: CategoryFrequency[];
   isPiiSuspect: boolean;
+  piiReport?: ColumnPiiReport;
   sampleValues: string[];
 }
 
@@ -78,16 +80,20 @@ export function cleanHeaderNames(rawHeaders: string[]): string[] {
   });
 }
 
-export function detectPiiSuspect(columnName: string, samples: string[]): boolean {
+export function evaluateColumnPii(columnName: string, samples: string[]): { isPiiSuspect: boolean; piiReport: ColumnPiiReport } {
   const lower = columnName.toLowerCase();
-  const nameSuspect = ['email', 'phone', 'ssn', 'socialsecurity', 'passport', 'creditcard', 'cardnumber', 'address', 'pwd', 'password'].some(
+  const nameSuspect = ['email', 'phone', 'ssn', 'socialsecurity', 'passport', 'creditcard', 'cardnumber', 'address', 'pwd', 'password', 'aadhaar', 'iban', 'pan'].some(
     (kw) => lower.includes(kw)
   );
-  if (nameSuspect) return true;
+  const piiReport = validateColumnPii(columnName, samples);
+  return {
+    isPiiSuspect: nameSuspect || piiReport.isPiiLikely,
+    piiReport,
+  };
+}
 
-  // Sample check: email regex
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  return samples.some((s) => emailRegex.test(s));
+export function detectPiiSuspect(columnName: string, samples: string[]): boolean {
+  return evaluateColumnPii(columnName, samples).isPiiSuspect;
 }
 
 export function inferType(values: string[]): InferredColumnType {
@@ -233,7 +239,8 @@ export function profileCsvData(
 
     const type = inferType(colValues);
     const sampleValues = Array.from(uniqueSet).slice(0, 5);
-    const isPiiSuspect = detectPiiSuspect(colName, sampleValues);
+    const piiSample = colValues.filter((v) => !MISSING_VALUES.has(v.trim().toLowerCase())).slice(0, 25);
+    const { isPiiSuspect, piiReport } = evaluateColumnPii(colName, piiSample);
 
     let numericStats: NumericStats | undefined;
     if (type === 'number') {
@@ -260,6 +267,7 @@ export function profileCsvData(
       numericStats,
       topCategories,
       isPiiSuspect,
+      piiReport,
       sampleValues,
     };
   });

@@ -149,9 +149,11 @@ export function ProfileDashboard({ profile, onReset }: ProfileDashboardProps) {
                       {col.isPiiSuspect && (
                         <span
                           className="px-1.5 py-0.2 rounded text-[10px] bg-rose-50 text-rose-700 border border-rose-200"
-                          title="Contains identifiers or looks like PII; excluded from cloud by default"
+                          title="Contains identifiers or checksum-validated PII; excluded from AI payload by default"
                         >
-                          PII Flag
+                          {col.piiReport?.isPiiLikely && col.piiReport.highestMatchType
+                            ? `PII: ${col.piiReport.highestMatchType.replace('_', ' ')} (${Math.round(col.piiReport.highestMatchRate * 100)}%)`
+                            : 'PII Flag'}
                         </span>
                       )}
                     </div>

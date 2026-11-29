@@ -6,7 +6,7 @@ import {
 } from './accumulators';
 import {
   cleanHeaderNames,
-  detectPiiSuspect,
+  evaluateColumnPii,
   type DatasetProfile,
   type ColumnProfile,
   type NumericStats,
@@ -223,7 +223,7 @@ export function streamAndProfileCsv(
           const missingPercentage =
             totalRows > 0 ? Math.round((acc.missingCount / totalRows) * 1000) / 10 : 0;
           const uniqueCount = acc.hll.count();
-          const isPiiSuspect = detectPiiSuspect(acc.name, acc.sampleValues);
+          const { isPiiSuspect, piiReport } = evaluateColumnPii(acc.name, acc.piiSamples.length > 0 ? acc.piiSamples : acc.sampleValues);
 
           let numericStats: NumericStats | undefined;
           if (type === 'number' && acc.welford.count > 0) {
@@ -272,6 +272,7 @@ export function streamAndProfileCsv(
             numericStats,
             topCategories,
             isPiiSuspect,
+            piiReport,
             sampleValues: acc.sampleValues,
           };
         });

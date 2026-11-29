@@ -50,6 +50,17 @@ export interface PrivacyReceipt {
     afterConsentRequests: number;
     contactedHosts: Record<string, number>;
   };
+  safeExports: Array<{
+    id: string;
+    timestamp: string;
+    outputFileName: string;
+    totalRows: number;
+    columnsKept: number;
+    columnsDropped: number;
+    columnsMasked: number;
+    columnsPseudonymized: number;
+    writerMode?: string;
+  }>;
   zeroDataGuarantee: {
     rawCsvRowsIncluded: 0;
     cellValuesSentToCloud: 0;
@@ -152,12 +163,59 @@ export function generatePrivacyReceipt(
       afterConsentRequests: ledgerSummary.afterConsentCount,
       contactedHosts: ledgerSummary.hosts,
     },
+    safeExports: exportLog.map((e) => ({
+      id: e.id,
+      timestamp: e.timestamp,
+      outputFileName: optInRawFileName ? e.outputFileName : `[MASKED_EXPORT_${e.outputFileName.length}_CHARS]`,
+      totalRows: e.totalRows,
+      columnsKept: e.columnsKept,
+      columnsDropped: e.columnsDropped,
+      columnsMasked: e.columnsMasked,
+      columnsPseudonymized: e.columnsPseudonymized,
+      writerMode: e.writerMode,
+    })),
     zeroDataGuarantee: {
       rawCsvRowsIncluded: 0,
       cellValuesSentToCloud: 0,
       cryptographicHashAlgorithm: 'SHA-256 (WebCrypto Standard)',
     },
   };
+}
+
+export interface ExportLogEntry {
+  id: string;
+  timestamp: string;
+  outputFileName: string;
+  totalRows: number;
+  columnsKept: number;
+  columnsDropped: number;
+  columnsMasked: number;
+  columnsPseudonymized: number;
+  writerMode?: string;
+}
+
+const exportLog: ExportLogEntry[] = [];
+
+export function logExportToReceipt(params: {
+  outputFileName: string;
+  totalRows: number;
+  columnsKept: number;
+  columnsDropped: number;
+  columnsMasked: number;
+  columnsPseudonymized: number;
+  writerMode?: string;
+}): ExportLogEntry {
+  const entry: ExportLogEntry = {
+    id: `export-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    timestamp: new Date().toISOString(),
+    ...params,
+  };
+  exportLog.push(entry);
+  return entry;
+}
+
+export function getExportLog(): ExportLogEntry[] {
+  return [...exportLog];
 }
 
 export function downloadPrivacyReceiptJson(receipt: PrivacyReceipt): void {

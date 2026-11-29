@@ -351,6 +351,7 @@ export class ColumnAccumulator {
   spaceSaving = new SpaceSaving(50);
   sampleValuesSet = new Set<string>();
   sampleValues: string[] = [];
+  piiSamples: string[] = [];
   outliersCount = 0;
 
   constructor(name: string) {
@@ -367,10 +368,13 @@ export class ColumnAccumulator {
       return;
     }
 
-    // Collect first 5 sample values
+    // Collect first 5 sample values for UI preview and up to 25 for checksum PII validation
     if (this.sampleValues.length < 5 && !this.sampleValuesSet.has(val)) {
       this.sampleValuesSet.add(val);
       this.sampleValues.push(val);
+    }
+    if (this.piiSamples.length < 25) {
+      this.piiSamples.push(val);
     }
 
     // HyperLogLog for distinct count

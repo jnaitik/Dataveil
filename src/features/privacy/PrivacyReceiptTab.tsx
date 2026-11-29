@@ -234,6 +234,40 @@ export function PrivacyReceiptTab({ profile }: PrivacyReceiptTabProps) {
             )}
           </div>
 
+          {/* Safe Export Audit Entries */}
+          {receipt.safeExports.length > 0 && (
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-slate-900">Safe Exports Recorded</h3>
+                <span className="text-xs text-slate-500 font-mono">{receipt.safeExports.length} Exports</span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 px-4">Time</th>
+                      <th className="py-2 px-4">Rows</th>
+                      <th className="py-2 px-4">Kept / Dropped / Masked / Pseudo</th>
+                      <th className="py-2 px-4">Writer</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                    {receipt.safeExports.map((exp) => (
+                      <tr key={exp.id}>
+                        <td className="py-2 px-4 text-slate-500">{new Date(exp.timestamp).toLocaleTimeString()}</td>
+                        <td className="py-2 px-4 text-slate-800">{exp.totalRows.toLocaleString()}</td>
+                        <td className="py-2 px-4 text-slate-700">
+                          {exp.columnsKept} / {exp.columnsDropped} / {exp.columnsMasked} / {exp.columnsPseudonymized}
+                        </td>
+                        <td className="py-2 px-4 text-slate-600">{exp.writerMode || 'streaming'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Raw JSON Preview */}
           <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 shadow-inner text-white font-mono text-[11px] space-y-2">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">

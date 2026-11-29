@@ -16,10 +16,11 @@ import { DataPrivacyModal } from './components/DataPrivacyModal';
 import { HybridFlowBanner } from './components/HybridFlowBanner';
 import { TestMatrixTab } from './features/matrix/TestMatrixTab';
 import { PrivacyReceiptTab } from './features/privacy/PrivacyReceiptTab';
+import { SafeExportTab } from './features/export/SafeExportTab';
 import { initNetworkLedger, setParsingState, setConsentGranted } from './lib/networkLedger';
 import { logAiRequest } from './lib/privacyReceipt';
 
-type TabKey = 'profile' | 'explain' | 'charts' | 'ask' | 'receipt' | 'gate' | 'matrix';
+type TabKey = 'profile' | 'explain' | 'charts' | 'ask' | 'export' | 'receipt' | 'gate' | 'matrix';
 
 export default function App() {
   const { user } = useAnonymousAuth();
@@ -32,7 +33,7 @@ export default function App() {
 
   // Profile and CSV State
   const [profile, setProfile] = useState<DatasetProfile | null>(null);
-  const [_currentFile, setCurrentFile] = useState<File | Blob | string | null>(null);
+  const [currentFile, setCurrentFile] = useState<File | Blob | string | null>(null);
   const [isParsing, setIsParsing] = useState(false);
   const [progress, setProgress] = useState<StreamingProgress | null>(null);
   const [activeTab, setActiveTab] = useState<TabKey>('profile');
@@ -260,6 +261,22 @@ export default function App() {
                 >
                   💬 Ask (AI + Code)
                 </button>
+
+                <button
+                  role="tab"
+                  id="tab-export"
+                  aria-selected={activeTab === 'export'}
+                  aria-controls="panel-export"
+                  type="button"
+                  onClick={() => setActiveTab('export')}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
+                    activeTab === 'export'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                  }`}
+                >
+                  🛡️ Share Safely
+                </button>
               </>
             )}
 
@@ -322,7 +339,7 @@ export default function App() {
             </button>
             <span className="text-slate-300 hidden sm:inline">•</span>
             <span className="text-[11px] font-mono text-slate-400 hidden sm:inline">
-              Phase 8 Matrix
+              Phase 12 Safe Export
             </span>
           </div>
         </div>
@@ -382,13 +399,36 @@ export default function App() {
           <div id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" className="w-full">
             <AskTab
               profile={profile}
+              sourceFile={
+                currentFile instanceof File || currentFile instanceof Blob
+                  ? currentFile
+                  : typeof currentFile === 'string'
+                  ? new Blob([currentFile], { type: 'text/csv' })
+                  : null
+              }
               preferredMode={prefs.preferredMode}
               onLogUpdate={handleLogUpdate}
             />
           </div>
         )}
 
-        {/* Tab 5: Verification Gate */}
+        {/* Tab 5: Share Safely (Safe Export) */}
+        {activeTab === 'export' && profile && (
+          <div id="panel-export" role="tabpanel" aria-labelledby="tab-export" className="w-full">
+            <SafeExportTab
+              profile={profile}
+              sourceFile={
+                currentFile instanceof File || currentFile instanceof Blob
+                  ? currentFile
+                  : typeof currentFile === 'string'
+                  ? new Blob([currentFile], { type: 'text/csv' })
+                  : null
+              }
+            />
+          </div>
+        )}
+
+        {/* Tab 6: Verification Gate */}
         {activeTab === 'gate' && (
           <div id="panel-gate" role="tabpanel" aria-labelledby="tab-gate" className="w-full flex flex-col items-center space-y-6">
             <div className="max-w-2xl text-center space-y-2">
@@ -436,7 +476,7 @@ export default function App() {
       {/* Footer */}
       <footer className="border-t border-slate-200 bg-white py-3.5 px-6 text-center text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
         <span>
-          Dataveil — Firebase AI Logic Hybrid Inference Hackathon Project • Phase 8 Complete
+          Dataveil — Firebase AI Logic Hybrid Inference Hackathon Project • Phase 12 Complete
         </span>
         <div className="flex items-center space-x-3">
           <button
