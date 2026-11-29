@@ -27,6 +27,10 @@ dist-ssr
 .env
 .env.*
 !.env.example
+*.pem
+service-account*.json
+.firebase/
+firebase-debug.log
 
 # Large Test Datasets
 synthetic-500mb.csv

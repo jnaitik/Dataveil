@@ -203,11 +203,10 @@ export default function App() {
               aria-controls="panel-profile"
               type="button"
               onClick={() => setActiveTab('profile')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                activeTab === 'profile'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'profile'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
             >
               📊 Profile (No AI)
             </button>
@@ -221,11 +220,10 @@ export default function App() {
                   aria-controls="panel-explain"
                   type="button"
                   onClick={() => setActiveTab('explain')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                    activeTab === 'explain'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'explain'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
                 >
                   💡 Explain Columns (AI)
                 </button>
@@ -237,11 +235,10 @@ export default function App() {
                   aria-controls="panel-charts"
                   type="button"
                   onClick={() => setActiveTab('charts')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                    activeTab === 'charts'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'charts'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
                 >
                   📈 Suggested Charts (AI)
                 </button>
@@ -253,11 +250,10 @@ export default function App() {
                   aria-controls="panel-ask"
                   type="button"
                   onClick={() => setActiveTab('ask')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                    activeTab === 'ask'
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'ask'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
                 >
                   💬 Ask (AI + Code)
                 </button>
@@ -269,11 +265,10 @@ export default function App() {
                   aria-controls="panel-export"
                   type="button"
                   onClick={() => setActiveTab('export')}
-                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                    activeTab === 'export'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-                  }`}
+                  className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'export'
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                    }`}
                 >
                   🛡️ Share Safely
                 </button>
@@ -287,11 +282,10 @@ export default function App() {
               aria-controls="panel-gate"
               type="button"
               onClick={() => setActiveTab('gate')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                activeTab === 'gate'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'gate'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
             >
               🔒 Verification Gate
             </button>
@@ -303,11 +297,10 @@ export default function App() {
               aria-controls="panel-matrix"
               type="button"
               onClick={() => setActiveTab('matrix')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                activeTab === 'matrix'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'matrix'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
             >
               🧪 Test Matrix
             </button>
@@ -319,11 +312,10 @@ export default function App() {
               aria-controls="panel-receipt"
               type="button"
               onClick={() => setActiveTab('receipt')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${
-                activeTab === 'receipt'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
-              }`}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all cursor-pointer focus-visible:ring-2 focus-visible:ring-sky-500 ${activeTab === 'receipt'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'
+                }`}
             >
               🧾 Privacy Receipt & Ledger
             </button>
@@ -403,8 +395,8 @@ export default function App() {
                 currentFile instanceof File || currentFile instanceof Blob
                   ? currentFile
                   : typeof currentFile === 'string'
-                  ? new Blob([currentFile], { type: 'text/csv' })
-                  : null
+                    ? new Blob([currentFile], { type: 'text/csv' })
+                    : null
               }
               preferredMode={prefs.preferredMode}
               onLogUpdate={handleLogUpdate}
@@ -421,8 +413,8 @@ export default function App() {
                 currentFile instanceof File || currentFile instanceof Blob
                   ? currentFile
                   : typeof currentFile === 'string'
-                  ? new Blob([currentFile], { type: 'text/csv' })
-                  : null
+                    ? new Blob([currentFile], { type: 'text/csv' })
+                    : null
               }
             />
           </div>

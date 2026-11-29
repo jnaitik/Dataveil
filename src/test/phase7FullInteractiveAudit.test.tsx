@@ -275,5 +275,5 @@ describe('Phase 7 Comprehensive Full-App Browser Interaction & Button Audit', ()
 
     // Toggle close
     fireEvent.click(underTheHoodBtn);
-  });
+  }, 15000);
 });

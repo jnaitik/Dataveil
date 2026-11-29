@@ -1,11 +1,36 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+    function signedIn() {
+      return request.auth != null;
     }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function validPrefs(d) {
+      return d.keys().hasOnly(['preferredMode', 'acceptedCloudNotice', 'requestCountsBySource', 'updatedAt'])
+        && (!('preferredMode' in d) || d.preferredMode in ['private', 'auto'])
+        && (!('acceptedCloudNotice' in d) || d.acceptedCloudNotice is bool)
+        && (!('requestCountsBySource' in d) || (
+            d.requestCountsBySource is map
+            && d.requestCountsBySource.keys().hasOnly(['onDevice', 'cloud'])
+            && (!('onDevice' in d.requestCountsBySource) || (d.requestCountsBySource.onDevice is int && d.requestCountsBySource.onDevice >= 0 && d.requestCountsBySource.onDevice <= 1000000))
+            && (!('cloud' in d.requestCountsBySource) || (d.requestCountsBySource.cloud is int && d.requestCountsBySource.cloud >= 0 && d.requestCountsBySource.cloud <= 1000000))
+          ))
+        && (!('updatedAt' in d) || (d.updatedAt is string && d.updatedAt.size() <= 40));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create, update: if isOwner(userId) && validPrefs(request.resource.data);
+      allow delete: if isOwner(userId);
+    }
+
     match /{document=**} {
-      allow read, write: false;
+      allow read, write: if false;
     }
   }
 }

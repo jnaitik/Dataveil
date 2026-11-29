@@ -6,7 +6,7 @@
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Vitest](https://img.shields.io/badge/Tests-53%20Passed-10B981?logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Vitest](https://img.shields.io/badge/Tests-115%20Passed-10B981?logo=vitest&logoColor=white)](https://vitest.dev/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > Built for the **Google Firebase #BuildHybridAI Hackathon 2026**  
@@ -16,7 +16,7 @@
 
 ## 🌟 Overview
 
-**Dataveil** is an enterprise-grade, privacy-first web application for exploring and understanding CSV data up to **50 MB (~500,000 rows)** without exposing sensitive enterprise records to external cloud servers.
+**Dataveil** is an enterprise-grade, privacy-first web application for exploring and understanding CSV data up to **500 MB (~5,200,000 rows)** without exposing sensitive enterprise records to external cloud servers.
 
 By coupling a **client-side Web Worker** for streaming chunk parsing and deterministic statistical math with **Chrome's built-in Gemini Nano (`firebase/ai` on-device)**, Dataveil guarantees that:
 1. **Zero raw CSV data rows or cell records** ever reach an AI model or cloud server.
@@ -234,12 +234,36 @@ dataveil/
 │   │   ├── provenance.ts       # Real SDK provenance tracking & badge styling
 │   │   ├── remoteConfig.ts     # Payload character budgeting limits
 │   │   └── throttling.ts       # Request throttling & AbortController cancellation
-│   └── test/                   # 13 test suites (53 tests) covering all requirements
+│   └── test/                   # 22 test suites (115 tests) covering all requirements
+├── firestore.rules             # Strict owner-only schema-validated security rules
+├── firebase.json               # Security headers (CSP, Permissions-Policy, Cache)
+├── SECURITY.md                 # Complete threat model, audit matrix & disclosures
 ├── package.json
 ├── tailwind.config.js
 ├── tsconfig.json
 └── vite.config.ts
 ```
+
+---
+
+## 🔒 Security & Privacy (Verified)
+
+Dataveil enforces defense-in-depth across client, network, and backend layers:
+- **Zero Raw Data Persistence**: CSV rows are processed strictly in browser memory via streaming Web Workers and are never uploaded or stored server-side.
+- **Strict Schema Security Rules**: `firestore.rules` restricts `/users/{uid}` strictly to the authenticated owner with field whitelisting, non-negative bounded counters, and complete denial of collection listing.
+- **Cryptographic Privacy Receipts**: Every AI interaction carries a WebCrypto SHA-256 payload digest. The downloadable audit receipt proves 0 raw cells were transmitted.
+- **Client-Side Outbound Network Ledger**: Transparently intercepts browser network requests to verify an air-gapped local parsing environment.
+- **CSV Formula Injection Defense**: All exported cells starting with `=`, `+`, `-`, or `@` that contain non-numeric data are neutralized with a leading apostrophe (`'`).
+- See [SECURITY.md](SECURITY.md) for the complete threat model and residual risks disclosure.
+
+---
+
+## 📊 Capacity & Quota Disclosures
+
+- **Static Hosting**: Served via Firebase Hosting's global CDN (`Cache-Control: immutable` for hashed assets). All heavy data computation runs on the user's client hardware.
+- **Firebase Auth**: Supports anonymous authentication within standard Firebase quotas ([Firebase Auth Limits](https://firebase.google.com/docs/auth/limits)).
+- **Cloud Firestore**: Stores only user UI preferences (mode & invocation count). Free-tier limits: 50,000 reads, 20,000 writes/day ([Firestore Pricing](https://firebase.google.com/docs/firestore/quotas)).
+- **AI Inference Capacity**: On-device Chrome Gemini Nano uses zero cloud quota. Cloud fallback uses Google Gemini API free-tier quotas (shared per project).
 
 ---
 

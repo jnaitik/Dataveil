@@ -32,7 +32,10 @@ export function getShortPayloadCharLimit(): number {
   }
   try {
     const val = getValue(remoteConfig, 'short_payload_char_limit').asNumber();
-    return val > 0 ? val : REMOTE_CONFIG_DEFAULTS.short_payload_char_limit;
+    if (typeof val === 'number' && !isNaN(val) && val > 0) {
+      return Math.min(Math.max(val, 500), 100000);
+    }
+    return REMOTE_CONFIG_DEFAULTS.short_payload_char_limit;
   } catch {
     return REMOTE_CONFIG_DEFAULTS.short_payload_char_limit;
   }

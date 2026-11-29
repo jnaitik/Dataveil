@@ -53,11 +53,14 @@ if (isFirebaseConfigured()) {
 
     // Initialize App Check (required for Firebase AI Logic)
     if (typeof window !== 'undefined') {
-      const debugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN;
-      if (debugToken && debugToken !== 'your_appcheck_debug_token_here') {
-        window.FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
-      } else if (import.meta.env.DEV) {
-        window.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+      const allowDebug = import.meta.env.DEV || import.meta.env.VITE_ALLOW_APPCHECK_DEBUG === 'true';
+      if (allowDebug) {
+        const debugToken = import.meta.env.VITE_FIREBASE_APPCHECK_DEBUG_TOKEN;
+        if (debugToken && debugToken !== 'your_appcheck_debug_token_here') {
+          window.FIREBASE_APPCHECK_DEBUG_TOKEN = debugToken;
+        } else if (import.meta.env.DEV) {
+          window.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
+        }
       }
 
       const recaptchaSiteKey = import.meta.env.VITE_FIREBASE_RECAPTCHA_SITE_KEY;

@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 import Papa from 'papaparse';
-import { executeSafeExport, maskValue, pseudonymizeValue } from '../csv/safeExport';
+import { executeSafeExport, maskValue, pseudonymizeValue, sanitizeCsvFormula } from '../csv/safeExport';
 import { generatePrivacyReceipt, getExportLog } from '../lib/privacyReceipt';
 
 describe('Safe Export Redaction Helpers', () => {
@@ -31,6 +31,14 @@ describe('Safe Export Redaction Helpers', () => {
     expect(p1).not.toContain('Alice');
     expect(p1).not.toContain('Johnson');
     expect(p1).toMatch(/^PSEUDO_[A-F0-9]{8}$/);
+  });
+
+  it('neutralizes CSV formula injection attacks starting with =, +, -, @', () => {
+    expect(sanitizeCsvFormula("=cmd|' /C calc'!A0")).toBe("'=cmd|' /C calc'!A0");
+    expect(sanitizeCsvFormula('@SUM(A1:A10)')).toBe("'@SUM(A1:A10)");
+    expect(sanitizeCsvFormula('+12345')).toBe('+12345'); // Pure numeric is preserved
+    expect(sanitizeCsvFormula('-50.25')).toBe('-50.25'); // Pure numeric is preserved
+    expect(sanitizeCsvFormula('-cmd|test')).toBe("'-cmd|test"); // Non-numeric is neutralized
   });
 });
 

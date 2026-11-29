@@ -74,18 +74,32 @@ export function pseudonymizeValue(val: string, seed = SESSION_PSEUDO_SEED): stri
   return `PSEUDO_${hash.toString(16).toUpperCase().padStart(8, '0')}`;
 }
 
+export function sanitizeCsvFormula(val: string): string {
+  if (!val || typeof val !== 'string') return val;
+  const trimmed = val.trimStart();
+  const first = trimmed[0];
+  if (first === '=' || first === '@' || first === '+' || first === '-') {
+    // Safe purely numeric values (e.g. -50, +12.5) are preserved without modification
+    if (/^[+-]?\d+(?:\.\d+)?$/.test(trimmed.trimEnd())) {
+      return val;
+    }
+    return `'${val}`;
+  }
+  return val;
+}
+
 export function applyRedaction(val: string, strategy: RedactionStrategy, seed = SESSION_PSEUDO_SEED): string {
   switch (strategy) {
     case 'keep':
-      return val;
+      return sanitizeCsvFormula(val);
     case 'mask':
-      return maskValue(val);
+      return sanitizeCsvFormula(maskValue(val));
     case 'pseudonymize':
       return pseudonymizeValue(val, seed);
     case 'drop':
       return '';
     default:
-      return val;
+      return sanitizeCsvFormula(val);
   }
 }
 
