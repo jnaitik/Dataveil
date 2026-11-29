@@ -30,6 +30,9 @@ export const firebaseConfig: FirebaseConfig = {
 };
 
 export function isFirebaseConfigured(): boolean {
+  if (import.meta.env.MODE === 'test') {
+    return false;
+  }
   return Boolean(
     firebaseConfig.apiKey &&
     firebaseConfig.projectId &&
