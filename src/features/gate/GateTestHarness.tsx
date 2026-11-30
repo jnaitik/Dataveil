@@ -1,9 +1,8 @@
-import { useState } from 'react';
-import { InferenceMode, createModelInstance } from '../../ai/aiClient';
-import { routeInference } from '../../ai/router';
-import { checkDeviceModelAvailability } from '../../ai/guard';
+import { useState, useRef, useEffect } from 'react';
+import { InferenceMode } from '../../ai/aiClient';
+import { executeHybridAiTask } from '../../ai/hybridRunner';
 import { buildGateTestPrompt } from '../../ai/prompts';
-import { mapAIError, type DataveilError } from '../../ai/errors';
+import type { DataveilError } from '../../ai/errors';
 import { SourceLabel, type InferenceSource } from '../../components/SourceLabel';
 import { ConsentCard } from '../../components/ConsentCard';
 import { type InferenceLogEntry } from '../../components/UnderTheHood';
@@ -14,7 +13,9 @@ interface GateTestHarnessProps {
 }
 
 export function GateTestHarness({ preferredMode, onLogUpdate }: GateTestHarnessProps) {
-  const [topic, setTopic] = useState('Amount column has positive numeric values with min=10, max=500, mean=125');
+  const [topic, setTopic] = useState(
+    'Amount column has positive numeric values with min=10, max=500, mean=125'
+  );
   const [isRunning, setIsRunning] = useState(false);
   const [responseOutput, setResponseOutput] = useState<string | null>(null);
   const [responseSource, setResponseSource] = useState<InferenceSource | null>(null);
@@ -22,87 +23,123 @@ export function GateTestHarness({ preferredMode, onLogUpdate }: GateTestHarnessP
   const [showConsentCard, setShowConsentCard] = useState(false);
   const [consentReason, setConsentReason] = useState<string>('');
   const [simulateUnavailable, setSimulateUnavailable] = useState(false);
+  const [cancelledNotice, setCancelledNotice] = useState(false);
+
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef<number>(0);
+  const mountedRef = useRef<boolean>(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
+  const handleCancel = () => {
+    if (abortControllerRef.current) {
+      requestIdRef.current += 1;
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      setIsRunning(false);
+      setCancelledNotice(true);
+    }
+  };
 
   const executeInference = async (forceCloud = false) => {
+    if (isRunning && !forceCloud) return;
+
+    abortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    abortControllerRef.current = abortController;
+    const reqId = ++requestIdRef.current;
+
     setIsRunning(true);
     setErrorState(null);
     setResponseOutput(null);
     setShowConsentCard(false);
-
-    const startTime = performance.now();
-    const promptText = buildGateTestPrompt(topic);
-
-    // Check device availability unless simulated
-    const avail = simulateUnavailable ? 'unavailable' : await checkDeviceModelAvailability();
-    const isDeviceAvailable = avail === 'available';
-
-    // Route decision
-    const decision = routeInference({
-      userSetting: preferredMode,
-      payloadLength: promptText.length,
-      hasCloudConsent: forceCloud,
-      isDeviceModelAvailable: isDeviceAvailable,
-    });
-
-    if (decision.needsConsent && !forceCloud) {
-      setIsRunning(false);
-      setConsentReason(decision.reason);
-      setShowConsentCard(true);
-      return;
-    }
+    setCancelledNotice(false);
 
     try {
-      const model = createModelInstance({
-        mode: decision.mode,
+      const promptText = buildGateTestPrompt(topic);
+      const exec = await executeHybridAiTask({
+        preferredMode,
+        prompt: promptText,
         systemInstruction: 'You are a private CSV assistant. Be concise. Do not invent numbers.',
+        hasCloudConsent: forceCloud,
+        abortSignal: abortController.signal,
+        simulateDeviceUnavailable: simulateUnavailable,
       });
 
-      if (!model) {
-        // Fallback demo response if Firebase credentials are unconfigured
-        const latency = Math.round(performance.now() - startTime);
-        const demoSource: InferenceSource = decision.mode === InferenceMode.ONLY_ON_DEVICE ? 'ON_DEVICE' : 'IN_CLOUD';
-        setResponseSource(demoSource);
-        setResponseOutput(
-          `[Demo Mode] A column with values between 10 and 500 (average 125) typically indicates standard consumer retail transactions or routine expenses with no extreme outliers.`
-        );
-        onLogUpdate({
-          modeRequested: decision.mode,
-          sourceReturned: demoSource,
-          latencyMs: latency,
-          payloadChars: promptText.length,
-          timestamp: new Date().toLocaleTimeString(),
-        });
-        setIsRunning(false);
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
+
+      if (exec.status === 'CANCELLED') {
+        setCancelledNotice(true);
         return;
       }
 
-      const result = await model.generateContent(promptText);
-      const latency = Math.round(performance.now() - startTime);
-      const text = result.response.text();
-      // True provenance from SDK response
-      const realSource = (result.response as unknown as { inferenceSource?: InferenceSource }).inferenceSource || 'IN_CLOUD';
+      if (exec.status === 'NEEDS_CONSENT') {
+        setConsentReason(exec.consentReason || 'Consent required for cloud execution.');
+        setShowConsentCard(true);
+        return;
+      }
 
-      setResponseOutput(text);
-      setResponseSource(realSource);
+      if (exec.status === 'LOCAL_DETERMINISTIC') {
+        setResponseSource('LOCAL_DETERMINISTIC');
+        setResponseOutput(
+          `[Local Deterministic Fallback] Firebase AI Logic is not configured in this environment. Summary values cannot be enriched by Gemini without Firebase configuration.`
+        );
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || InferenceMode.ONLY_ON_DEVICE,
+          sourceReturned: 'LOCAL_DETERMINISTIC',
+          latencyMs: exec.latencyMs,
+          payloadChars: promptText.length,
+          sanitizedPayload: promptText,
+          consentGranted: false,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
 
+      if (exec.status === 'ERROR') {
+        setErrorState(exec.error || null);
+        if (exec.canEscalateToCloud && exec.consentReason) {
+          setConsentReason(exec.consentReason);
+          setShowConsentCard(true);
+        }
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: promptText.length,
+          sanitizedPayload: promptText,
+          consentGranted: false,
+          errorNote: exec.error?.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      setResponseOutput(exec.text || '');
+      setResponseSource(exec.provenance);
       onLogUpdate({
-        modeRequested: decision.mode,
-        sourceReturned: realSource,
-        latencyMs: latency,
+        modeRequested: exec.decision?.mode || preferredMode,
+        sourceReturned: exec.provenance,
+        latencyMs: exec.latencyMs,
         payloadChars: promptText.length,
+        sanitizedPayload: promptText,
+        consentGranted: exec.provenance === 'IN_CLOUD',
+        tokensUsed: exec.tokensUsed,
         timestamp: new Date().toLocaleTimeString(),
       });
-    } catch (err) {
-      const mapped = mapAIError(err);
-      setErrorState(mapped);
-
-      // If strict on-device failed and user is in Private mode, trigger consent card
-      if (decision.mode === InferenceMode.ONLY_ON_DEVICE) {
-        setConsentReason(`On-device model failed: ${mapped.message}`);
-        setShowConsentCard(true);
-      }
     } finally {
-      setIsRunning(false);
+      if (mountedRef.current && reqId === requestIdRef.current) {
+        setIsRunning(false);
+        if (abortControllerRef.current === abortController) {
+          abortControllerRef.current = null;
+        }
+      }
     }
   };
 
@@ -134,14 +171,25 @@ export function GateTestHarness({ preferredMode, onLogUpdate }: GateTestHarnessP
 
       {/* Control Buttons */}
       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <button
-          type="button"
-          onClick={() => executeInference(false)}
-          disabled={isRunning}
-          className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
-        >
-          {isRunning ? 'Processing...' : 'Run On-Device (Private Mode)'}
-        </button>
+        <div className="flex items-center gap-2">
+          {isRunning && (
+            <button
+              type="button"
+              onClick={handleCancel}
+              className="px-3 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-semibold cursor-pointer"
+            >
+              ⏹ Cancel
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => executeInference(false)}
+            disabled={isRunning}
+            className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-semibold shadow-xs disabled:opacity-50 transition-colors cursor-pointer"
+          >
+            {isRunning ? 'Processing...' : 'Run On-Device (Private Mode)'}
+          </button>
+        </div>
 
         {/* Developer simulation toggle */}
         <label className="flex items-center space-x-2 text-xs text-slate-600 cursor-pointer select-none">
@@ -154,6 +202,12 @@ export function GateTestHarness({ preferredMode, onLogUpdate }: GateTestHarnessP
           <span>Simulate device unavailable</span>
         </label>
       </div>
+
+      {cancelledNotice && (
+        <div className="p-2.5 bg-slate-100 border border-slate-200 rounded-lg text-xs text-slate-700 text-center">
+          Verification request cancelled by user.
+        </div>
+      )}
 
       {/* Consent Card when triggered */}
       {showConsentCard && (

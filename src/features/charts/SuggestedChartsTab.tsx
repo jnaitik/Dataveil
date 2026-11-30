@@ -1,11 +1,18 @@
 import { useState, useRef, useEffect } from 'react';
 import type { DatasetProfile } from '../../csv/profiler';
-import { generateDefaultCharts, type DeterministicChartSpec } from '../../csv/chartSpecs';
+import {
+  generateDefaultCharts,
+  buildDeterministicFallbackCharts,
+  type DeterministicChartSpec,
+} from '../../csv/chartSpecs';
 import { buildAiPayload, type PayloadOptions } from '../../ai/payload';
-import { routeInference } from '../../ai/router';
-import { checkDeviceModelAvailability } from '../../ai/guard';
-import { createModelInstance, InferenceMode } from '../../ai/aiClient';
-import { extractJsonFromAiResponse, validateAndMaterializeChartProposals, type ProposedChartSpec } from '../../ai/schemas';
+import { executeHybridAiTask } from '../../ai/hybridRunner';
+import { InferenceMode } from '../../ai/aiClient';
+import {
+  extractJsonFromAiResponse,
+  validateAndMaterializeChartProposals,
+  type ProposedChartSpec,
+} from '../../ai/schemas';
 import { mapAIError, type DataveilError } from '../../ai/errors';
 import { ChartCard } from '../../components/ChartCard';
 import { SourceLabel, type InferenceSource } from '../../components/SourceLabel';
@@ -35,169 +42,210 @@ export function SuggestedChartsTab({ profile, preferredMode, onLogUpdate }: Sugg
   const [cancelledNotice, setCancelledNotice] = useState(false);
   const [filterType, setFilterType] = useState<'all' | 'bar' | 'line' | 'histogram'>('all');
 
-  // Reliability: Throttling & AbortController
+  // Reliability: Throttling, AbortController, request ID & mounted guard
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastRequestTimeRef = useRef<number>(0);
+  const requestIdRef = useRef<number>(0);
+  const mountedRef = useRef(true);
   const [throttleNotice, setThrottleNotice] = useState(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       abortControllerRef.current?.abort();
     };
   }, []);
 
   const handleCancel = () => {
     if (abortControllerRef.current) {
+      requestIdRef.current += 1;
       abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      lastRequestTimeRef.current = 0;
       setIsLoading(false);
       setCancelledNotice(true);
-      setTimeout(() => setCancelledNotice(false), 3000);
+      setTimeout(() => {
+        if (mountedRef.current) setCancelledNotice(false);
+      }, 3000);
     }
   };
 
+  const applyDeterministicFallback = () => {
+    const fallbackCharts = buildDeterministicFallbackCharts(profile);
+    if (fallbackCharts.length > 0) {
+      setCharts(fallbackCharts);
+    }
+    setSource('LOCAL_DETERMINISTIC');
+  };
+
   const requestAiCharts = async (forceCloud = false) => {
+    if (isLoading && !forceCloud) return;
+
     const now = Date.now();
-    if (now - lastRequestTimeRef.current < 2000 && !forceCloud) {
+    if (!forceCloud && lastRequestTimeRef.current > 0 && now - lastRequestTimeRef.current < 2000) {
       setThrottleNotice(true);
-      setTimeout(() => setThrottleNotice(false), 2000);
+      setTimeout(() => {
+        if (mountedRef.current) setThrottleNotice(false);
+      }, 2000);
       return;
     }
-    lastRequestTimeRef.current = now;
 
     abortControllerRef.current?.abort();
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
+    const reqId = ++requestIdRef.current;
 
     setIsLoading(true);
     setErrorState(null);
     setShowConsent(false);
     setCancelledNotice(false);
 
-    const payload = buildAiPayload(profile, payloadOpts);
-    const prompt = `You are Dataveil AI. Based on the dataset summary below, propose up to 4 meaningful charts.
-WHITELIST CONSTRAINTS:
-- Allowed "type": "bar", "line", or "histogram"
-- "xAxisColumn": exact column name from dataset
-- "yAxisColumn": exact numeric column name (required for line, optional for bar)
-- "aggregate": "count", "sum", or "mean"
-
-OUTPUT FORMAT: Return ONLY valid JSON in this exact structure:
-[
-  {
-    "title": "Chart Title",
-    "description": "Short explanation",
-    "type": "bar",
-    "xAxisColumn": "ColumnName",
-    "yAxisColumn": "NumericCol",
-    "aggregate": "sum"
-  }
-]
+    try {
+      const payload = buildAiPayload(profile, payloadOpts);
+      const prompt = `You are Dataveil AI. Based on the dataset summary below, propose up to 4 meaningful charts.
+WHITELIST: "type" in ["bar","line","histogram"], "xAxisColumn": exact column name, "yAxisColumn": numeric column (required for line/sum/mean), "aggregate": "count"|"sum"|"mean".
+Return ONLY a JSON array: [{"title":"...","description":"...","type":"bar","xAxisColumn":"...","yAxisColumn":"...","aggregate":"sum"}]
 
 ${payload}`;
 
-    const avail = await checkDeviceModelAvailability();
-    const isDeviceAvailable = avail === 'available';
-
-    const decision = routeInference({
-      userSetting: preferredMode,
-      payloadLength: prompt.length,
-      hasCloudConsent: forceCloud,
-      isDeviceModelAvailable: isDeviceAvailable,
-    });
-
-    if (decision.needsConsent && !forceCloud) {
-      setIsLoading(false);
-      setConsentReason(decision.reason);
-      setShowConsent(true);
-      return;
-    }
-
-    const startTime = performance.now();
-
-    try {
-      const model = createModelInstance({
-        mode: decision.mode,
-        systemInstruction: 'You are Dataveil AI. Propose charts strictly following the requested JSON whitelist format.',
+      const exec = await executeHybridAiTask({
+        preferredMode,
+        prompt,
+        systemInstruction:
+          'You are Dataveil AI. Propose charts strictly following the requested JSON whitelist format.',
+        hasCloudConsent: forceCloud,
         abortSignal: abortController.signal,
       });
 
-      if (!model) {
-        const latency = Math.round(performance.now() - startTime);
-        const demoSource: InferenceSource = decision.mode === InferenceMode.ONLY_ON_DEVICE ? 'ON_DEVICE' : 'IN_CLOUD';
-        const numCol = profile.columns.find((c) => c.type === 'number')?.name || 'Value';
-        const catCol = profile.columns.find((c) => c.type === 'text')?.name || 'Category';
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
 
-        const demoProposals: ProposedChartSpec[] = [
-          {
-            title: `${numCol} Distribution by ${catCol}`,
-            description: `Aggregated total of ${numCol} across ${catCol} segments`,
-            type: 'bar',
-            xAxisColumn: catCol,
-            yAxisColumn: numCol,
-            aggregate: 'sum',
-          },
-          {
-            title: `${numCol} Frequency Density`,
-            description: `Histogram distribution of observed values for ${numCol}`,
-            type: 'histogram',
-            xAxisColumn: numCol,
-          },
-        ];
-
-        const materialized = validateAndMaterializeChartProposals(demoProposals, profile);
-        setCharts(materialized);
-        setSource(demoSource);
-        onLogUpdate({
-          modeRequested: decision.mode,
-          sourceReturned: demoSource,
-          latencyMs: latency,
-          payloadChars: prompt.length,
-          timestamp: new Date().toLocaleTimeString(),
-        });
-        setIsLoading(false);
-        return;
-      }
-
-      const result = await model.generateContent(prompt);
-      const latency = Math.round(performance.now() - startTime);
-      const text = result.response.text();
-      const realSource = (result.response as unknown as { inferenceSource?: InferenceSource }).inferenceSource || 'IN_CLOUD';
-
-      const proposals = extractJsonFromAiResponse<ProposedChartSpec[]>(text);
-
-      if (!proposals || !Array.isArray(proposals)) {
-        throw new Error('AI output was not a valid chart recommendation JSON array.');
-      }
-
-      const materialized = validateAndMaterializeChartProposals(proposals, profile);
-
-      if (materialized.length === 0) {
-        throw new Error('None of the suggested charts matched the dataset schema columns.');
-      }
-
-      setCharts(materialized);
-      setSource(realSource);
-
-      onLogUpdate({
-        modeRequested: decision.mode,
-        sourceReturned: realSource,
-        latencyMs: latency,
-        payloadChars: prompt.length,
-        timestamp: new Date().toLocaleTimeString(),
-      });
-    } catch (err: unknown) {
-      if (err instanceof Error && (err.name === 'AbortError' || err.message?.includes('aborted'))) {
+      if (exec.status === 'CANCELLED') {
+        lastRequestTimeRef.current = 0;
         setCancelledNotice(true);
         return;
       }
-      const mapped = mapAIError(err);
-      setErrorState(mapped);
-      if (decision.mode === InferenceMode.ONLY_ON_DEVICE) {
-        setConsentReason(`On-device model failed: ${mapped.message}`);
+
+      if (exec.status === 'NEEDS_CONSENT') {
+        lastRequestTimeRef.current = 0;
+        setConsentReason(exec.consentReason || 'Cloud consent is required to generate AI chart ideas.');
         setShowConsent(true);
+        return;
       }
+
+      if (exec.status === 'LOCAL_DETERMINISTIC') {
+        applyDeterministicFallback();
+        lastRequestTimeRef.current = Date.now();
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || InferenceMode.ONLY_ON_DEVICE,
+          sourceReturned: 'LOCAL_DETERMINISTIC',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: false,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      if (exec.status === 'ERROR') {
+        lastRequestTimeRef.current = 0;
+        setErrorState(exec.error || null);
+        applyDeterministicFallback();
+        if (exec.canEscalateToCloud && exec.consentReason) {
+          setConsentReason(exec.consentReason);
+          setShowConsent(true);
+        }
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: false,
+          errorNote: exec.error?.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      // Real Gemini output -> parse & validate against dataset schema
+      const parsed = extractJsonFromAiResponse<
+        ProposedChartSpec[] | { charts?: ProposedChartSpec[]; recommendations?: ProposedChartSpec[] }
+      >(exec.text!);
+
+      const proposals = Array.isArray(parsed)
+        ? parsed
+        : parsed && Array.isArray(parsed.charts)
+          ? parsed.charts
+          : parsed && Array.isArray(parsed.recommendations)
+            ? parsed.recommendations
+            : null;
+
+      if (!proposals || !Array.isArray(proposals)) {
+        const parseErr = mapAIError(
+          new Error('AI output was not a valid chart recommendation JSON array.')
+        );
+        lastRequestTimeRef.current = 0;
+        setErrorState(parseErr);
+        applyDeterministicFallback();
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: exec.provenance === 'IN_CLOUD',
+          tokensUsed: exec.tokensUsed,
+          errorNote: parseErr.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      const materialized = validateAndMaterializeChartProposals(proposals, profile);
+      if (materialized.length === 0) {
+        const schemaErr = mapAIError(
+          new Error('None of the suggested charts matched the dataset schema columns.')
+        );
+        lastRequestTimeRef.current = 0;
+        setErrorState(schemaErr);
+        applyDeterministicFallback();
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: exec.provenance === 'IN_CLOUD',
+          tokensUsed: exec.tokensUsed,
+          errorNote: schemaErr.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      setCharts(materialized);
+      setSource(exec.provenance);
+      lastRequestTimeRef.current = Date.now();
+
+      onLogUpdate({
+        modeRequested: exec.decision?.mode || preferredMode,
+        sourceReturned: exec.provenance,
+        latencyMs: exec.latencyMs,
+        payloadChars: prompt.length,
+        sanitizedPayload: payload,
+        consentGranted: exec.provenance === 'IN_CLOUD',
+        tokensUsed: exec.tokensUsed,
+        timestamp: new Date().toLocaleTimeString(),
+      });
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current && reqId === requestIdRef.current) {
+        setIsLoading(false);
+        if (abortControllerRef.current === abortController) {
+          abortControllerRef.current = null;
+        }
+      }
     }
   };
 
@@ -266,19 +314,41 @@ ${payload}`;
           payloadPreview={buildAiPayload(profile, payloadOpts)}
           reason={consentReason}
           onConsent={() => requestAiCharts(true)}
-          onCancel={() => setShowConsent(false)}
+          onCancel={() => {
+            setShowConsent(false);
+            lastRequestTimeRef.current = 0;
+          }}
           isSubmitting={isLoading}
         />
       )}
 
-      {/* Error Banner */}
+      {/* Error Banner with Retry */}
       {errorState && !showConsent && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-2">
           <div className="font-semibold">{errorState.title}</div>
           <div>{errorState.message}</div>
           {errorState.actionableHint && (
             <div className="text-[11px] text-rose-600">{errorState.actionableHint}</div>
           )}
+          <div className="pt-1 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => requestAiCharts(false)}
+              className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
+            >
+              Retry
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setErrorState(null);
+                applyDeterministicFallback();
+              }}
+              className="px-3 py-1 bg-white hover:bg-rose-100 text-rose-800 border border-rose-300 rounded-lg text-[11px] font-semibold cursor-pointer"
+            >
+              Dismiss (Keep Local Charts)
+            </button>
+          </div>
         </div>
       )}
 

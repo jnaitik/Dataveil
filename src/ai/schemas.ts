@@ -23,15 +23,15 @@ export function validateAndMaterializeChartProposals(
 
   for (let idx = 0; idx < proposals.length && validSpecs.length < 4; idx++) {
     const p = proposals[idx];
-    if (!p.title || !p.type || !p.xAxisColumn) continue;
+    if (!p || !p.title || !p.type || !p.xAxisColumn) continue;
 
-    const xCol = colMap.get(p.xAxisColumn.toLowerCase());
+    const xCol = colMap.get(String(p.xAxisColumn).toLowerCase());
     if (!xCol) continue;
 
     // 1. Line chart: requires date/ordinal on X and numeric on Y
     if (p.type === 'line') {
       if (!p.yAxisColumn) continue;
-      const yCol = colMap.get(p.yAxisColumn.toLowerCase());
+      const yCol = colMap.get(String(p.yAxisColumn).toLowerCase());
       if (!yCol || yCol.type !== 'number') continue;
 
       const dataPoints = profile.previewRows
@@ -59,24 +59,29 @@ export function validateAndMaterializeChartProposals(
     if (p.type === 'bar') {
       const agg = p.aggregate || 'count';
       let yColName = 'Count';
+      let resolvedYCol: string | undefined;
 
       if (agg === 'sum' || agg === 'mean') {
         if (!p.yAxisColumn) continue;
-        const yCol = colMap.get(p.yAxisColumn.toLowerCase());
+        const yCol = colMap.get(String(p.yAxisColumn).toLowerCase());
         if (!yCol || yCol.type !== 'number') continue;
         yColName = yCol.name;
+        resolvedYCol = yCol.name;
       }
 
-      // Group locally
+      // Group locally using exact canonical column names
       const groups = new Map<string, number[]>();
       for (const r of profile.previewRows) {
         const cat = String(r[xCol.name] || 'Other').trim();
         if (!groups.has(cat)) groups.set(cat, []);
         if (agg === 'count') {
           groups.get(cat)!.push(1);
-        } else if (p.yAxisColumn) {
-          const num = Number(r[p.yAxisColumn]);
-          if (!isNaN(num)) groups.get(cat)!.push(num);
+        } else if (resolvedYCol) {
+          const rawVal = r[resolvedYCol];
+          const num = Number(rawVal);
+          if (rawVal !== undefined && rawVal !== '' && !isNaN(num)) {
+            groups.get(cat)!.push(num);
+          }
         }
       }
 
@@ -107,7 +112,10 @@ export function validateAndMaterializeChartProposals(
     if (p.type === 'histogram') {
       if (xCol.type !== 'number') continue;
       const values = profile.previewRows
-        .map((r) => Number(r[xCol.name]))
+        .map((r) => {
+          const raw = r[xCol.name];
+          return raw !== undefined && raw.trim() !== '' ? Number(raw) : NaN;
+        })
         .filter((n) => !isNaN(n));
 
       if (values.length > 2) {
@@ -120,9 +128,11 @@ export function validateAndMaterializeChartProposals(
         for (let b = 0; b < bins; b++) {
           const bStart = Math.round(min + b * step);
           const bEnd = Math.round(min + (b + 1) * step);
-          const count = values.filter((v) => (b === bins - 1 ? v >= bStart && v <= bEnd : v >= bStart && v < bEnd)).length;
+          const count = values.filter((v) =>
+            b === bins - 1 ? v >= min + b * step && v <= max : v >= min + b * step && v < min + (b + 1) * step
+          ).length;
           dataPoints.push({
-            label: `${bStart}-${bEnd}`,
+            label: bStart === bEnd ? `${bStart}` : `${bStart}-${bEnd}`,
             value: count,
           });
         }
@@ -145,18 +155,44 @@ export function validateAndMaterializeChartProposals(
 
 /**
  * Defensive JSON parser for AI outputs.
- * Extracts JSON blocks from markdown code blocks or raw text.
+ * Extracts JSON from raw text, markdown fences, or surrounding prose.
  */
 export function extractJsonFromAiResponse<T>(text: string): T | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
   try {
-    return JSON.parse(text) as T;
+    return JSON.parse(trimmed) as T;
   } catch {
-    const match = text.match(/```(?:json)?\s*([\s\S]*?)\s*```/);
-    if (match && match[1]) {
+    // 1. Markdown fenced JSON block
+    const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+    if (fenceMatch && fenceMatch[1]) {
       try {
-        return JSON.parse(match[1]) as T;
+        return JSON.parse(fenceMatch[1].trim()) as T;
       } catch {
         // continue
+      }
+    }
+
+    // 2. First balanced JSON array or object in prose
+    const firstBracket = trimmed.indexOf('[');
+    const firstBrace = trimmed.indexOf('{');
+    const candidates: Array<[number, number]> = [];
+    if (firstBracket !== -1) {
+      const lastBracket = trimmed.lastIndexOf(']');
+      if (lastBracket > firstBracket) candidates.push([firstBracket, lastBracket]);
+    }
+    if (firstBrace !== -1) {
+      const lastBrace = trimmed.lastIndexOf('}');
+      if (lastBrace > firstBrace) candidates.push([firstBrace, lastBrace]);
+    }
+    candidates.sort((a, b) => a[0] - b[0]);
+
+    for (const [start, end] of candidates) {
+      try {
+        return JSON.parse(trimmed.slice(start, end + 1)) as T;
+      } catch {
+        // try next
       }
     }
   }

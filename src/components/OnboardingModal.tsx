@@ -174,9 +174,14 @@ export function OnboardingModal({ isOpen, onClose }: OnboardingModalProps) {
                   🟡 Model Downloadable (Trigger an inference to start download)
                 </span>
               )}
-              {modelStatus === 'unsupported' && (
+              {modelStatus === 'downloading' && (
+                <span className="px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-800 font-bold border border-blue-300">
+                  🔵 Model Downloading (Check chrome://components for progress)
+                </span>
+              )}
+              {(modelStatus === 'unsupported' || modelStatus === 'unavailable') && (
                 <span className="px-2.5 py-0.5 rounded-full bg-slate-200 text-slate-700 font-bold border border-slate-300">
-                  ⚪ Not Detected (Follow Steps 1 & 2 above, or use Cloud Consent Mode)
+                  ⚪ {modelStatus === 'unavailable' ? 'Unavailable on this device' : 'Not Detected'} (Follow Steps 1 & 2 above, or use Cloud Consent Mode)
                 </span>
               )}
             </div>

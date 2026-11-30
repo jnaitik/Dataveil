@@ -13,7 +13,7 @@ export interface AiRequestLog {
   id: string;
   timestamp: string;
   modeRequested: string;
-  realInferenceSource: 'on-device' | 'cloud' | 'local-math';
+  realInferenceSource: 'on-device' | 'cloud' | 'local-math' | 'error';
   consentGiven: boolean;
   payloadText: string;
   payloadSha256: string;
@@ -93,7 +93,7 @@ let currentSessionId = `session-${Date.now().toString(36)}-${Math.random().toStr
 
 export async function logAiRequest(params: {
   modeRequested: string;
-  realInferenceSource: 'on-device' | 'cloud' | 'local-math';
+  realInferenceSource: 'on-device' | 'cloud' | 'local-math' | 'error';
   consentGiven: boolean;
   payloadText?: string;
   latencyMs?: number;

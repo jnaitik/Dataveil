@@ -237,6 +237,29 @@ function formatFilterSuffix(filters: QueryFilter[]): string {
   return ` where ${parts.join(' AND ')}`;
 }
 
+export function canonicalizeOperation(op: QueryOperation, profile: DatasetProfile): QueryOperation {
+  const colMap = new Map(profile.columns.map((c) => [c.name.toLowerCase(), c.name]));
+  const resolveCol = (name?: string) => (name ? colMap.get(name.toLowerCase()) || name : undefined);
+
+  const normalizedFilters = normalizeFilters(op).map((f) => ({
+    ...f,
+    column: resolveCol(f.column) || f.column,
+  }));
+
+  const clone: QueryOperation = {
+    ...op,
+    targetColumn: resolveCol(op.targetColumn),
+    groupColumn: resolveCol(op.groupColumn),
+  };
+
+  if (normalizedFilters.length > 0) {
+    clone.filters = normalizedFilters;
+    delete clone.filter;
+  }
+
+  return clone;
+}
+
 /**
  * In-memory operation executor (for small datasets, sample datasets, and fixtures)
  */
@@ -251,6 +274,7 @@ export function executeOperation(
     throw new Error(validCheck.error || 'Invalid query operation');
   }
 
+  op = canonicalizeOperation(op, profile);
   const filters = normalizeFilters(op);
   const rowsScanned = rows.length;
   const filtered = filters.length === 0

@@ -9,12 +9,16 @@ export interface PayloadOptions {
 /**
  * buildAiPayload is the SINGLE, EXCLUSIVE function in the entire application
  * that generates the text payload sent to any AI model (on-device or cloud).
- * 
+ *
  * PRIVACY GUARANTEES:
- * 1. It NEVER includes raw CSV rows or individual cell records.
+ * 1. It NEVER includes raw CSV rows or individual cell records (`previewRows` is never read).
  * 2. It sends only column names, inferred data types, and deterministic statistical aggregates.
  * 3. Top category frequencies are restricted to max 5 items and ONLY if explicitly enabled by user (default OFF).
- * 4. PII-flagged columns are automatically excluded unless user explicitly overrides.
+ * 4. PII-flagged columns are automatically excluded (including findings referencing excluded columns) unless user overrides.
+ *
+ * TOKEN/BUDGET EFFICIENCY:
+ * Uses compact single-line column and finding metadata so moderate-to-wide schemas fit inside
+ * Chrome Gemini Nano's local budget (~4,000 chars default) without losing analytical stats.
  */
 export function buildAiPayload(profile: DatasetProfile, options: PayloadOptions = {}): string {
   const {
@@ -32,6 +36,8 @@ export function buildAiPayload(profile: DatasetProfile, options: PayloadOptions 
     return true;
   });
 
+  const activeColNameSet = new Set(activeColumns.map((c) => c.name));
+
   const sanitizeHeaderForPrompt = (raw: string): string =>
     raw.replace(/<\/?DATA_SUMMARY>/gi, '[TAG_STRIPPED]').replace(/\r?\n/g, ' ');
 
@@ -43,45 +49,58 @@ export function buildAiPayload(profile: DatasetProfile, options: PayloadOptions 
     });
 
   let payload = `<DATA_SUMMARY>\n`;
-  payload += `File: ${sanitizeHeaderForPrompt(profile.fileName)}\n`;
-  payload += `Total Rows: ${profile.rowCount}\n`;
-  payload += `Total Columns: ${profile.columnCount}\n`;
-  const dupLabel = profile.duplicateRowCountExact === false ? `≈ ${profile.duplicateRowCount} (approx)` : `${profile.duplicateRowCount}`;
-  payload += `Duplicate Rows: ${dupLabel}\n`;
+  payload += `File: ${sanitizeHeaderForPrompt(profile.fileName)} | Total Rows: ${profile.rowCount} | Columns: ${profile.columnCount}`;
+  const dupLabel =
+    profile.duplicateRowCountExact === false ? `~${profile.duplicateRowCount}` : `${profile.duplicateRowCount}`;
+  payload += ` | Duplicates: ${dupLabel}\n`;
 
   if (excludedColNames.length > 0) {
     payload += `Excluded Columns (Not shared for privacy): ${excludedColNames.join(', ')}\n`;
   }
 
-  payload += `\nColumns Profile (${activeColumns.length} included):\n`;
+  payload += `\nColumns (${activeColumns.length}):\n`;
 
   for (const col of activeColumns) {
-    payload += `\n- Column: "${sanitizeHeaderForPrompt(col.name)}"\n`;
-    payload += `  Type: ${col.type.toUpperCase()}\n`;
-    payload += `  Missing Count: ${col.missingCount} (${col.missingPercentage}%)\n`;
-    const uniqueLabel = col.uniqueCountExact === false ? `≈ ${col.uniqueCount} (approx)` : `${col.uniqueCount}`;
-    payload += `  Unique Count: ${uniqueLabel}\n`;
+    const uniqueLabel = col.uniqueCountExact === false ? `~${col.uniqueCount}` : `${col.uniqueCount}`;
+    const missingStr =
+      col.missingCount > 0 ? `${col.missingCount} (${col.missingPercentage}%)` : '0%';
+    payload += `- Column: "${sanitizeHeaderForPrompt(col.name)}" | ${col.type.toUpperCase()} | unique=${uniqueLabel} | missing=${missingStr}\n`;
 
     if (col.numericStats) {
-      const medLabel = col.numericStats.exact?.median === false ? `≈ ${col.numericStats.median} (approx)` : `${col.numericStats.median}`;
-      const outLabel = col.numericStats.exact?.outliersCount === false ? `≈ ${col.numericStats.outliersCount} (approx)` : `${col.numericStats.outliersCount}`;
+      const medLabel = col.numericStats.exact?.median === false ? `~${col.numericStats.median}` : `${col.numericStats.median}`;
+      const outLabel =
+        col.numericStats.exact?.outliersCount === false
+          ? `~${col.numericStats.outliersCount}`
+          : `${col.numericStats.outliersCount}`;
       payload += `  Stats: min=${col.numericStats.min}, max=${col.numericStats.max}, mean=${col.numericStats.mean}, median=${medLabel}, outliers_iqr=${outLabel}\n`;
     }
 
     if (includeTopValues && col.topCategories && col.topCategories.length > 0) {
       const topStr = col.topCategories
         .slice(0, 5)
-        .map((c) => `"${c.value}": ${c.count} (${c.percentage}%)`)
+        .map((c) => `"${c.value}":${c.count}(${c.percentage}%)`)
         .join(', ');
-      payload += `  Top Frequencies: ${topStr}\n`;
+      payload += `  Top: ${topStr}\n`;
     }
   }
 
-  if (profile.findings && profile.findings.length > 0) {
-    payload += `\nDeterministic Findings Detected (${profile.findings.length}):\n`;
-    for (const f of profile.findings) {
-      const approxStr = f.approximate ? ' (approx)' : '';
-      payload += `- [${f.severity.toUpperCase()}] ${f.code}: ${f.title} (Count: ${f.count}${approxStr})\n`;
+  // Only include findings for active (non-excluded / non-PII) columns
+  const visibleFindings = (profile.findings || []).filter((f) => {
+    if (f.columnName && !activeColNameSet.has(f.columnName)) return false;
+    if (f.columnPair && f.columnPair.some((colName) => !activeColNameSet.has(colName))) return false;
+    return true;
+  });
+
+  if (visibleFindings.length > 0) {
+    payload += `\nDeterministic Findings Detected (${visibleFindings.length}):\n`;
+    for (const f of visibleFindings) {
+      const target = f.columnPair
+        ? `"${sanitizeHeaderForPrompt(f.columnPair[0])}" & "${sanitizeHeaderForPrompt(f.columnPair[1])}"`
+        : f.columnName
+          ? `"${sanitizeHeaderForPrompt(f.columnName)}"`
+          : 'dataset';
+      const approxStr = f.approximate ? '~' : '';
+      payload += `- [${f.severity.toUpperCase()}] ${f.code} on ${target} (n=${approxStr}${f.count})\n`;
     }
   }
 

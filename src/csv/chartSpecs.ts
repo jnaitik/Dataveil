@@ -109,3 +109,78 @@ export function generateDefaultCharts(profile: DatasetProfile): DeterministicCha
 
   return charts;
 }
+
+/**
+ * Deterministic fallback charts when AI chart suggestion is unconfigured or unavailable.
+ * Computed strictly from local preview rows and column statistics without any AI call.
+ */
+export function buildDeterministicFallbackCharts(profile: DatasetProfile): DeterministicChartSpec[] {
+  const defaults = generateDefaultCharts(profile);
+  const numCol = profile.columns.find((c) => c.type === 'number')?.name;
+  const catCol = profile.columns.find((c) => c.type === 'text' && (c.topCategories?.length || 0) > 1)?.name;
+
+  if (numCol && catCol) {
+    const groups = new Map<string, number>();
+    for (const r of profile.previewRows) {
+      const cat = String(r[catCol] || 'Other').trim();
+      const num = Number(r[numCol]);
+      if (!isNaN(num)) {
+        groups.set(cat, (groups.get(cat) || 0) + num);
+      }
+    }
+    const barData = Array.from(groups.entries())
+      .map(([label, value]) => ({ label, value: Math.round(value * 100) / 100 }))
+      .slice(0, 10);
+
+    if (barData.length > 1) {
+      const result: DeterministicChartSpec[] = [
+        {
+          id: 'fallback-bar-dist',
+          title: `${numCol} Distribution by ${catCol}`,
+          description: `Local deterministic sum of ${numCol} grouped by ${catCol}.`,
+          type: 'bar',
+          xAxisLabel: catCol,
+          yAxisLabel: numCol,
+          data: barData,
+        },
+      ];
+
+      // Add binned histogram of primary numeric column for distribution visibility
+      const values = profile.previewRows
+        .map((r) => Number(r[numCol]))
+        .filter((n) => !isNaN(n));
+      if (values.length > 2) {
+        const min = Math.min(...values);
+        const max = Math.max(...values);
+        const bins = 5;
+        const binWidth = (max - min) / bins || 1;
+        const histData: ChartDataPoint[] = [];
+        for (let i = 0; i < bins; i++) {
+          const bStart = Math.round(min + i * binWidth);
+          const bEnd = Math.round(min + (i + 1) * binWidth);
+          const count = values.filter((v) =>
+            i === bins - 1 ? v >= min + i * binWidth && v <= max : v >= min + i * binWidth && v < min + (i + 1) * binWidth
+          ).length;
+          histData.push({ label: bStart === bEnd ? `${bStart}` : `${bStart}-${bEnd}`, value: count });
+        }
+        result.push({
+          id: 'fallback-hist-density',
+          title: `${numCol} Frequency Density`,
+          description: `Histogram distribution of observed values for ${numCol}.`,
+          type: 'histogram',
+          xAxisLabel: 'Range',
+          yAxisLabel: 'Count',
+          data: histData,
+        });
+      }
+
+      for (const d of defaults) {
+        if (result.length >= 4) break;
+        if (d.type === 'line') result.push(d);
+      }
+      return result;
+    }
+  }
+
+  return defaults;
+}

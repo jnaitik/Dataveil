@@ -68,15 +68,26 @@ export default function App() {
   const handleLogUpdate = (entry: InferenceLogEntry | null) => {
     setLastLog(entry);
     if (entry) {
+      const mappedSource =
+        entry.sourceReturned === 'ON_DEVICE'
+          ? 'on-device'
+          : entry.sourceReturned === 'IN_CLOUD'
+            ? 'cloud'
+            : entry.sourceReturned === 'ERROR'
+              ? 'error'
+              : 'local-math';
+
+      const actuallySentToCloud = entry.sourceReturned === 'IN_CLOUD';
+
       logAiRequest({
         modeRequested: entry.modeRequested,
-        realInferenceSource: entry.sourceReturned === 'ON_DEVICE' ? 'on-device' : 'cloud',
-        consentGiven: entry.consentGranted ?? (entry.sourceReturned === 'IN_CLOUD'),
+        realInferenceSource: mappedSource,
+        consentGiven: entry.consentGranted ?? actuallySentToCloud,
         payloadText: entry.sanitizedPayload || `[Sanitized Schema Summary (${entry.payloadChars} chars)]`,
         latencyMs: entry.latencyMs,
         tokensUsed: entry.tokensUsed,
       });
-      if (entry.consentGranted || entry.sourceReturned === 'IN_CLOUD') {
+      if (actuallySentToCloud && (entry.consentGranted ?? true)) {
         setConsentGranted(true);
       }
     }

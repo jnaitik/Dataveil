@@ -27,7 +27,7 @@ export function ConsentCard({
 
           <div className="mt-3">
             <div className="text-[11px] font-semibold text-amber-900 uppercase tracking-wider mb-1 flex items-center justify-between">
-              <span>Preview: Exact Summary Sent</span>
+              <span>Preview: Exact Summary Sent ({payloadPreview.length} chars)</span>
               <span className="text-emerald-700 font-normal">No raw cell values included</span>
             </div>
             <pre className="bg-white border border-amber-200 rounded-lg p-2.5 text-[11px] text-slate-700 font-mono overflow-x-auto max-h-32 whitespace-pre-wrap">

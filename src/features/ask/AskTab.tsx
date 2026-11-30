@@ -4,13 +4,13 @@ import {
   executeOperation,
   executeStreamingOperation,
   validateOperation,
+  canonicalizeOperation,
   type QueryOperation,
   type OperationResult,
 } from '../../csv/operations';
 import { buildAiPayload, type PayloadOptions } from '../../ai/payload';
-import { routeInference } from '../../ai/router';
-import { checkDeviceModelAvailability } from '../../ai/guard';
-import { createModelInstance, InferenceMode } from '../../ai/aiClient';
+import { executeHybridAiTask } from '../../ai/hybridRunner';
+import { InferenceMode } from '../../ai/aiClient';
 import { extractJsonFromAiResponse } from '../../ai/schemas';
 import { mapAIError, type DataveilError } from '../../ai/errors';
 import { SourceLabel, type InferenceSource } from '../../components/SourceLabel';
@@ -36,7 +36,11 @@ export function AskTab({ profile, sourceFile, preferredMode, onLogUpdate }: AskT
   const [isLoading, setIsLoading] = useState(false);
   const [operationResult, setOperationResult] = useState<OperationResult | null>(null);
   const [mappedOp, setMappedOp] = useState<QueryOperation | null>(null);
-  const [ambiguousState, setAmbiguousState] = useState<{ op: QueryOperation; candidates: string[]; source: InferenceSource } | null>(null);
+  const [ambiguousState, setAmbiguousState] = useState<{
+    op: QueryOperation;
+    candidates: string[];
+    source: InferenceSource;
+  } | null>(null);
   const [source, setSource] = useState<InferenceSource | null>(null);
   const [errorState, setErrorState] = useState<DataveilError | null>(null);
   const [showConsent, setShowConsent] = useState(false);
@@ -57,30 +61,40 @@ export function AskTab({ profile, sourceFile, preferredMode, onLogUpdate }: AskT
   const [manualDateBucket, setManualDateBucket] = useState<'none' | 'month' | 'year'>('none');
   const [manualLimit, setManualLimit] = useState<number>(10);
 
-  // Reliability: Throttling & AbortController
+  // Reliability: Throttling, AbortController, request ID & mounted guard
   const abortControllerRef = useRef<AbortController | null>(null);
   const lastRequestTimeRef = useRef<number>(0);
+  const requestIdRef = useRef<number>(0);
+  const mountedRef = useRef(true);
   const [throttleNotice, setThrottleNotice] = useState(false);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       abortControllerRef.current?.abort();
     };
   }, []);
 
   const runValidatedOp = async (op: QueryOperation, signal?: AbortSignal): Promise<OperationResult> => {
+    const canonical = canonicalizeOperation(op, profile);
     if (sourceFile) {
-      return executeStreamingOperation(sourceFile, op, profile, signal);
+      return executeStreamingOperation(sourceFile, canonical, profile, signal);
     }
-    return executeOperation(op, profile, profile.previewRows);
+    return executeOperation(canonical, profile, profile.previewRows);
   };
 
   const handleCancel = () => {
     if (abortControllerRef.current) {
+      requestIdRef.current += 1;
       abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+      lastRequestTimeRef.current = 0;
       setIsLoading(false);
       setCancelledNotice(true);
-      setTimeout(() => setCancelledNotice(false), 3000);
+      setTimeout(() => {
+        if (mountedRef.current) setCancelledNotice(false);
+      }, 3000);
     }
   };
 
@@ -94,11 +108,14 @@ export function AskTab({ profile, sourceFile, preferredMode, onLogUpdate }: AskT
     }
     navigator.clipboard.writeText(text);
     setCopiedResult(true);
-    setTimeout(() => setCopiedResult(false), 2000);
+    setTimeout(() => {
+      if (mountedRef.current) setCopiedResult(false);
+    }, 2000);
   };
 
   const handlePickAmbiguousColumn = async (chosenColumn: string) => {
     if (!ambiguousState) return;
+    const reqId = ++requestIdRef.current;
     setIsLoading(true);
     setErrorState(null);
     const resolvedOp: QueryOperation = { ...ambiguousState.op };
@@ -112,36 +129,44 @@ export function AskTab({ profile, sourceFile, preferredMode, onLogUpdate }: AskT
     }
 
     try {
-      const validation = validateOperation(resolvedOp, profile);
+      const canonical = canonicalizeOperation(resolvedOp, profile);
+      const validation = validateOperation(canonical, profile);
       if (!validation.valid) {
         throw new Error(validation.error || 'Invalid operation after column selection.');
       }
-      const execResult = await runValidatedOp(resolvedOp);
-      setMappedOp(resolvedOp);
+      const execResult = await runValidatedOp(canonical);
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
+      setMappedOp(canonical);
       setOperationResult(execResult);
       setSource(ambiguousState.source);
       setAmbiguousState(null);
     } catch (err) {
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
       setErrorState(mapAIError(err));
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current && reqId === requestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
   const askAi = async (forceCloud = false) => {
     if (!question.trim()) return;
+    if (isLoading && !forceCloud) return;
 
     const now = Date.now();
-    if (now - lastRequestTimeRef.current < 2000 && !forceCloud) {
+    if (!forceCloud && lastRequestTimeRef.current > 0 && now - lastRequestTimeRef.current < 2000) {
       setThrottleNotice(true);
-      setTimeout(() => setThrottleNotice(false), 2000);
+      setTimeout(() => {
+        if (mountedRef.current) setThrottleNotice(false);
+      }, 2000);
       return;
     }
-    lastRequestTimeRef.current = now;
 
     abortControllerRef.current?.abort();
     const abortController = new AbortController();
     abortControllerRef.current = abortController;
+    const reqId = ++requestIdRef.current;
 
     setIsLoading(true);
     setErrorState(null);
@@ -149,167 +174,207 @@ export function AskTab({ profile, sourceFile, preferredMode, onLogUpdate }: AskT
     setCancelledNotice(false);
     setAmbiguousState(null);
 
-    const payload = buildAiPayload(profile, payloadOpts);
-    const prompt = `You are Dataveil AI. Map the user's question into a strictly formatted JSON QueryOperation.
-DO NOT CALCULATE ANY NUMBERS. DO NOT RETURN ARITHMETIC. Only return the JSON query specification.
-If the user's question could refer to two or more columns in the schema, DO NOT GUESS — return "ambiguousColumns": ["Col1", "Col2"] along with the intended operation type.
-
-ALLOWED TYPES:
-- "count": Count rows matching optional filters
-- "count_distinct": Distinct count of values in targetColumn
-- "sum": Sum a numeric column
-- "mean": Average of a numeric column
-- "min": Minimum of a numeric column
-- "max": Maximum of a numeric column
-- "groupBy": Group by groupColumn and aggregate
-- "topN": Top N groups by aggregate, sorted asc or desc
-
-JSON FORMAT:
-{
-  "type": "count" | "count_distinct" | "sum" | "mean" | "min" | "max" | "groupBy" | "topN",
-  "targetColumn": "ExactColumnName",
-  "groupColumn": "ExactColumnName",
-  "aggregate": "count" | "sum" | "mean",
-  "sortOrder": "desc" | "asc",
-  "limit": 10,
-  "dateBucket": "month" | "year",
-  "filters": [
-    { "column": "ColName", "operator": "=" | "!=" | ">" | ">=" | "<" | "<=" | "contains" | "between", "value": "val", "value2": "val2_for_between" }
-  ],
-  "ambiguousColumns": ["Candidate1", "Candidate2"]
-}
-(Max 3 AND filters.)
-
-USER QUESTION: "${question}"
-
-${payload}
-
-OUTPUT FORMAT: Return ONLY the JSON object. No explanation.`;
-
-    const avail = await checkDeviceModelAvailability();
-    const isDeviceAvailable = avail === 'available';
-
-    const decision = routeInference({
-      userSetting: preferredMode,
-      payloadLength: prompt.length,
-      hasCloudConsent: forceCloud,
-      isDeviceModelAvailable: isDeviceAvailable,
-    });
-
-    if (decision.needsConsent && !forceCloud) {
-      setIsLoading(false);
-      setConsentReason(decision.reason);
-      setShowConsent(true);
-      return;
-    }
-
-    const startTime = performance.now();
-
     try {
-      const model = createModelInstance({
-        mode: decision.mode,
-        systemInstruction: 'You are Dataveil AI. Map queries strictly to whitelist JSON operations. Never invent numbers.',
+      const payload = buildAiPayload(profile, payloadOpts);
+      // Compact prompt template preserves every rule and whitelist constraint while minimizing token budget
+      const prompt = `Map the question to a single JSON QueryOperation (no arithmetic, return ONLY JSON).
+types: "count"|"count_distinct"|"sum"|"mean"|"min"|"max"|"groupBy"|"topN"
+keys: targetColumn, groupColumn, aggregate("count"|"sum"|"mean"), sortOrder("desc"|"asc"), limit(int), dateBucket("month"|"year"), filters:[{column,operator("="|"!="|">"|">="|"<"|"<="|"contains"|"between"),value,value2}], ambiguousColumns(if unclear)
+Max 3 AND filters. Exact schema names only.
+QUESTION: "${question.replace(/\r?\n/g, ' ').slice(0, 300)}"
+${payload}`;
+
+      const exec = await executeHybridAiTask({
+        preferredMode,
+        prompt,
+        systemInstruction:
+          'You are Dataveil AI. Map queries strictly to whitelist JSON QueryOperation objects. Never invent numbers.',
+        hasCloudConsent: forceCloud,
         abortSignal: abortController.signal,
       });
 
-      if (!model) {
-        const latency = Math.round(performance.now() - startTime);
-        const demoSource: InferenceSource = decision.mode === InferenceMode.ONLY_ON_DEVICE ? 'ON_DEVICE' : 'IN_CLOUD';
-        const numCol = profile.columns.find((c) => c.type === 'number')?.name;
-        const demoOp: QueryOperation = numCol
-          ? { type: 'sum', targetColumn: numCol }
-          : { type: 'count' };
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
 
-        const execRes = await runValidatedOp(demoOp, abortController.signal);
-        setMappedOp(demoOp);
-        setOperationResult(execRes);
-        setSource(demoSource);
-
-        onLogUpdate({
-          modeRequested: decision.mode,
-          sourceReturned: demoSource,
-          latencyMs: latency,
-          payloadChars: prompt.length,
-          timestamp: new Date().toLocaleTimeString(),
-        });
-        setIsLoading(false);
+      if (exec.status === 'CANCELLED') {
+        lastRequestTimeRef.current = 0;
+        setCancelledNotice(true);
         return;
       }
 
-      const result = await model.generateContent(prompt);
-      const latency = Math.round(performance.now() - startTime);
-      const text = result.response.text();
-      const realSource = (result.response as unknown as { inferenceSource?: InferenceSource }).inferenceSource || 'IN_CLOUD';
+      if (exec.status === 'NEEDS_CONSENT') {
+        lastRequestTimeRef.current = 0;
+        setConsentReason(exec.consentReason || 'Cloud consent is required to translate this query.');
+        setShowConsent(true);
+        return;
+      }
 
-      const op = extractJsonFromAiResponse<QueryOperation>(text);
+      if (exec.status === 'LOCAL_DETERMINISTIC') {
+        const numCol = profile.columns.find((c) => c.type === 'number')?.name;
+        const localOp: QueryOperation = numCol
+          ? { type: 'sum', targetColumn: numCol }
+          : { type: 'count' };
 
-      if (!op) {
-        throw new Error('Could not parse operation from AI output. Use the manual query builder below.');
+        const execRes = await runValidatedOp(localOp, abortController.signal);
+        if (!mountedRef.current || reqId !== requestIdRef.current) return;
+
+        setMappedOp(localOp);
+        setOperationResult(execRes);
+        setSource('LOCAL_DETERMINISTIC');
+        lastRequestTimeRef.current = Date.now();
+
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || InferenceMode.ONLY_ON_DEVICE,
+          sourceReturned: 'LOCAL_DETERMINISTIC',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: false,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      if (exec.status === 'ERROR') {
+        lastRequestTimeRef.current = 0;
+        setErrorState(exec.error || null);
+        if (exec.canEscalateToCloud && exec.consentReason) {
+          setConsentReason(exec.consentReason);
+          setShowConsent(true);
+        }
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: false,
+          errorNote: exec.error?.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
+      }
+
+      // Real Gemini response -> extract, validate, and execute deterministically
+      const op = extractJsonFromAiResponse<QueryOperation>(exec.text!);
+      if (!op || typeof op !== 'object' || Array.isArray(op)) {
+        const parseErr = mapAIError(
+          new Error(
+            'Could not parse a structured query from AI output. Try asking for a count, sum, mean, min, max, or groupBy, or use the manual query builder below.'
+          )
+        );
+        lastRequestTimeRef.current = 0;
+        setErrorState(parseErr);
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: exec.provenance === 'IN_CLOUD',
+          tokensUsed: exec.tokensUsed,
+          errorNote: parseErr.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
       }
 
       // Ambiguous column disambiguation instead of guessing
       if (op.ambiguousColumns && op.ambiguousColumns.length >= 2) {
-        const validColNames = new Set(profile.columns.map((c) => c.name.toLowerCase()));
-        const validCandidates = op.ambiguousColumns.filter((c) => validColNames.has(c.toLowerCase()));
+        const colLookup = new Map(profile.columns.map((c) => [c.name.toLowerCase(), c.name]));
+        const validCandidates = op.ambiguousColumns
+          .map((c) => colLookup.get(String(c).toLowerCase()))
+          .filter((c): c is string => Boolean(c));
         if (validCandidates.length >= 2) {
-          setAmbiguousState({ op, candidates: validCandidates, source: realSource });
-          setSource(realSource);
+          setAmbiguousState({ op, candidates: validCandidates, source: exec.provenance });
+          setSource(exec.provenance);
+          lastRequestTimeRef.current = Date.now();
           onLogUpdate({
-            modeRequested: decision.mode,
-            sourceReturned: realSource,
-            latencyMs: latency,
+            modeRequested: exec.decision?.mode || preferredMode,
+            sourceReturned: exec.provenance,
+            latencyMs: exec.latencyMs,
             payloadChars: prompt.length,
+            sanitizedPayload: payload,
+            consentGranted: exec.provenance === 'IN_CLOUD',
+            tokensUsed: exec.tokensUsed,
             timestamp: new Date().toLocaleTimeString(),
           });
-          setIsLoading(false);
           return;
         }
       }
 
-      const validation = validateOperation(op, profile);
+      const canonicalOp = canonicalizeOperation(op, profile);
+      const validation = validateOperation(canonicalOp, profile);
       if (!validation.valid) {
-        throw new Error(`AI generated an invalid operation: ${validation.error}`);
+        const valErr = mapAIError(
+          new Error(`AI generated an invalid operation: ${validation.error}`)
+        );
+        lastRequestTimeRef.current = 0;
+        setErrorState(valErr);
+        onLogUpdate({
+          modeRequested: exec.decision?.mode || preferredMode,
+          sourceReturned: 'ERROR',
+          latencyMs: exec.latencyMs,
+          payloadChars: prompt.length,
+          sanitizedPayload: payload,
+          consentGranted: exec.provenance === 'IN_CLOUD',
+          tokensUsed: exec.tokensUsed,
+          errorNote: valErr.message,
+          timestamp: new Date().toLocaleTimeString(),
+        });
+        return;
       }
 
-      // Execute locally and deterministically (re-streams file if available)
-      const execResult = await runValidatedOp(op, abortController.signal);
-      setMappedOp(op);
+      const execResult = await runValidatedOp(canonicalOp, abortController.signal);
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
+
+      setMappedOp(canonicalOp);
       setOperationResult(execResult);
-      setSource(realSource);
+      setSource(exec.provenance);
+      lastRequestTimeRef.current = Date.now();
 
       onLogUpdate({
-        modeRequested: decision.mode,
-        sourceReturned: realSource,
-        latencyMs: latency,
+        modeRequested: exec.decision?.mode || preferredMode,
+        sourceReturned: exec.provenance,
+        latencyMs: exec.latencyMs,
         payloadChars: prompt.length,
+        sanitizedPayload: payload,
+        consentGranted: exec.provenance === 'IN_CLOUD',
+        tokensUsed: exec.tokensUsed,
         timestamp: new Date().toLocaleTimeString(),
       });
     } catch (err: unknown) {
-      if (err instanceof Error && (err.name === 'AbortError' || err.message?.includes('aborted'))) {
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        lastRequestTimeRef.current = 0;
         setCancelledNotice(true);
         return;
       }
-      const mapped = mapAIError(err);
-      setErrorState(mapped);
-      if (decision.mode === InferenceMode.ONLY_ON_DEVICE) {
-        setConsentReason(`On-device query mapper failed: ${mapped.message}`);
-        setShowConsent(true);
-      }
+      lastRequestTimeRef.current = 0;
+      setErrorState(mapAIError(err));
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current && reqId === requestIdRef.current) {
+        setIsLoading(false);
+        if (abortControllerRef.current === abortController) {
+          abortControllerRef.current = null;
+        }
+      }
     }
   };
 
   const handleManualRun = async () => {
+    const reqId = ++requestIdRef.current;
     setIsLoading(true);
     setErrorState(null);
     setAmbiguousState(null);
 
     const isGrouped = manualType === 'groupBy' || manualType === 'topN';
     const numCols = profile.columns.filter((c) => c.type === 'number');
-    const chosenTarget = manualType === 'count_distinct'
-      ? manualTarget
-      : (numCols.some((c) => c.name === manualTarget) ? manualTarget : numCols[0]?.name);
+    const chosenTarget =
+      manualType === 'count_distinct'
+        ? manualTarget
+        : numCols.some((c) => c.name === manualTarget)
+          ? manualTarget
+          : numCols[0]?.name;
 
     const op: QueryOperation = {
       type: manualType,
@@ -323,13 +388,17 @@ OUTPUT FORMAT: Return ONLY the JSON object. No explanation.`;
 
     try {
       const res = await runValidatedOp(op);
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
       setMappedOp(op);
       setOperationResult(res);
       setSource(null);
     } catch (err) {
+      if (!mountedRef.current || reqId !== requestIdRef.current) return;
       setErrorState(mapAIError(err));
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current && reqId === requestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -457,16 +526,32 @@ OUTPUT FORMAT: Return ONLY the JSON object. No explanation.`;
           payloadPreview={buildAiPayload(profile, payloadOpts)}
           reason={consentReason}
           onConsent={() => askAi(true)}
-          onCancel={() => setShowConsent(false)}
+          onCancel={() => {
+            setShowConsent(false);
+            lastRequestTimeRef.current = 0;
+          }}
           isSubmitting={isLoading}
         />
       )}
 
-      {/* Error state */}
+      {/* Error state with Retry */}
       {errorState && !showConsent && (
-        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-1">
+        <div className="p-4 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 space-y-2">
           <div className="font-semibold">{errorState.title}</div>
           <div>{errorState.message}</div>
+          {errorState.actionableHint && (
+            <div className="text-[11px] text-rose-600">{errorState.actionableHint}</div>
+          )}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => askAi(false)}
+              disabled={!question.trim()}
+              className="px-3 py-1 bg-rose-700 hover:bg-rose-800 text-white rounded-lg text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+            >
+              Retry
+            </button>
+          </div>
         </div>
       )}
 
@@ -558,14 +643,16 @@ OUTPUT FORMAT: Return ONLY the JSON object. No explanation.`;
                   <span>•</span>
                   <span>{operationResult.executionMs ?? 0} ms</span>
                   <span>•</span>
-                  <span className={operationResult.exact === false ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'}>
+                  <span
+                    className={
+                      operationResult.exact === false ? 'text-amber-700 font-bold' : 'text-emerald-700 font-bold'
+                    }
+                  >
                     {operationResult.exact === false ? '≈ Approximate' : '✓ Exact'}
                   </span>
                 </div>
               </div>
-              {operationResult.exactNote && (
-                <p className="text-slate-500">{operationResult.exactNote}</p>
-              )}
+              {operationResult.exactNote && <p className="text-slate-500">{operationResult.exactNote}</p>}
               {operationResult.validatedOperation && (
                 <pre className="bg-slate-900 text-slate-200 p-3 rounded-xl overflow-x-auto font-mono text-[10px]">
                   {JSON.stringify(operationResult.validatedOperation, null, 2)}
