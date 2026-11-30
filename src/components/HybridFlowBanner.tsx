@@ -7,7 +7,7 @@ export function HybridFlowBanner() {
     {
       icon: '📁',
       title: 'Local CSV File',
-      desc: 'Up to 50 MB / 500k rows held strictly in browser memory',
+      desc: 'Up to 500 MB / 500k rows held strictly in browser memory',
       badge: 'Local Memory',
     },
     {

@@ -6,7 +6,7 @@
 [![React 19](https://img.shields.io/badge/React-19.0-61DAFB?logo=react&logoColor=black)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Vite](https://img.shields.io/badge/Vite-8.3-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Vitest](https://img.shields.io/badge/Tests-115%20Passed-10B981?logo=vitest&logoColor=white)](https://vitest.dev/)
+[![Vitest](https://img.shields.io/badge/Tests-116%20Passed-10B981?logo=vitest&logoColor=white)](https://vitest.dev/)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 > Built for the **Google Firebase #BuildHybridAI Hackathon 2026**  
@@ -146,7 +146,7 @@ To run on-device inference locally via Chrome Gemini Nano:
 2. Relaunch Chrome.
 3. Open `chrome://components` and find **Optimization Guide On Device Model**. Click **Check for update** until status is *Up-to-date*.
 
-*(Note: Dataveil includes full mock and fallback support, so the entire app and all 53 automated tests run out-of-the-box in any standard browser).*
+*(Note: Dataveil includes full mock and fallback support, so the entire app and all 116 automated tests run out-of-the-box in any standard browser).*
 
 ---
 
@@ -173,7 +173,7 @@ Open your browser at `http://127.0.0.1:5173`.
 Dataveil includes comprehensive test suites covering unit logic, integration boundaries, network privacy assertions, and in-browser DOM simulations:
 
 ```bash
-# Run all 53 tests across 13 test suites
+# Run all 116 tests across 22 test suites
 npm run test
 
 # Run the Phase 8 live in-browser test matrix runner
@@ -234,7 +234,7 @@ dataveil/
 │   │   ├── provenance.ts       # Real SDK provenance tracking & badge styling
 │   │   ├── remoteConfig.ts     # Payload character budgeting limits
 │   │   └── throttling.ts       # Request throttling & AbortController cancellation
-│   └── test/                   # 22 test suites (115 tests) covering all requirements
+│   └── test/                   # 22 test suites (116 tests) covering all requirements
 ├── firestore.rules             # Strict owner-only schema-validated security rules
 ├── firebase.json               # Security headers (CSP, Permissions-Policy, Cache)
 ├── SECURITY.md                 # Complete threat model, audit matrix & disclosures
