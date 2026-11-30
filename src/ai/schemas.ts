@@ -26,13 +26,13 @@ export function validateAndMaterializeChartProposals(
     if (!p || !p.title || !p.type || !p.xAxisColumn) continue;
 
     const xCol = colMap.get(String(p.xAxisColumn).toLowerCase());
-    if (!xCol) continue;
+    if (!xCol || xCol.isPiiSuspect) continue;
 
     // 1. Line chart: requires date/ordinal on X and numeric on Y
     if (p.type === 'line') {
       if (!p.yAxisColumn) continue;
       const yCol = colMap.get(String(p.yAxisColumn).toLowerCase());
-      if (!yCol || yCol.type !== 'number') continue;
+      if (!yCol || yCol.isPiiSuspect || yCol.type !== 'number') continue;
 
       const dataPoints = profile.previewRows
         .filter((r) => r[xCol.name] && !isNaN(Number(r[yCol.name])))
@@ -64,7 +64,7 @@ export function validateAndMaterializeChartProposals(
       if (agg === 'sum' || agg === 'mean') {
         if (!p.yAxisColumn) continue;
         const yCol = colMap.get(String(p.yAxisColumn).toLowerCase());
-        if (!yCol || yCol.type !== 'number') continue;
+        if (!yCol || yCol.isPiiSuspect || yCol.type !== 'number') continue;
         yColName = yCol.name;
         resolvedYCol = yCol.name;
       }

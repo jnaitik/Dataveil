@@ -20,9 +20,15 @@ export interface DeterministicChartSpec {
 export function generateDefaultCharts(profile: DatasetProfile): DeterministicChartSpec[] {
   const charts: DeterministicChartSpec[] = [];
 
-  const dateCols = profile.columns.filter((c) => c.type === 'date');
-  const numCols = profile.columns.filter((c) => c.type === 'number');
-  const catCols = profile.columns.filter((c) => (c.type === 'text' || c.type === 'boolean') && (c.topCategories?.length || 0) > 1);
+  const dateCols = profile.columns.filter((c) => c.type === 'date' && !c.isPiiSuspect);
+  const numCols = profile.columns.filter((c) => c.type === 'number' && !c.isPiiSuspect);
+  const catCols = profile.columns.filter(
+    (c) =>
+      (c.type === 'text' || c.type === 'boolean') &&
+      !c.isPiiSuspect &&
+      (c.topCategories?.length || 0) > 1 &&
+      (c.totalCount === 0 || c.uniqueCount <= 30 || c.uniqueCount / c.totalCount < 0.5)
+  );
 
   // 1. Time-Series Line Chart (if date column exists + numeric column exists)
   if (dateCols.length > 0 && numCols.length > 0) {
@@ -116,8 +122,16 @@ export function generateDefaultCharts(profile: DatasetProfile): DeterministicCha
  */
 export function buildDeterministicFallbackCharts(profile: DatasetProfile): DeterministicChartSpec[] {
   const defaults = generateDefaultCharts(profile);
-  const numCol = profile.columns.find((c) => c.type === 'number')?.name;
-  const catCol = profile.columns.find((c) => c.type === 'text' && (c.topCategories?.length || 0) > 1)?.name;
+  const numCol = profile.columns.find((c) => c.type === 'number' && !c.isPiiSuspect)?.name;
+  const catCol = (
+    profile.columns.find(
+      (c) =>
+        c.type === 'text' &&
+        !c.isPiiSuspect &&
+        (c.topCategories?.length || 0) > 1 &&
+        (c.totalCount === 0 || c.uniqueCount <= 30 || c.uniqueCount / c.totalCount < 0.5)
+    ) || profile.columns.find((c) => c.type === 'text' && !c.isPiiSuspect && (c.topCategories?.length || 0) > 1)
+  )?.name;
 
   if (numCol && catCol) {
     const groups = new Map<string, number>();

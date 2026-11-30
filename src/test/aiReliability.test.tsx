@@ -6,6 +6,7 @@ import { buildAiPayload } from '../ai/payload';
 import { mapAIError } from '../ai/errors';
 import { routeInference } from '../ai/router';
 import { extractJsonFromAiResponse, validateAndMaterializeChartProposals } from '../ai/schemas';
+import { buildDeterministicFallbackCharts, generateDefaultCharts } from '../csv/chartSpecs';
 import { normalizeSdkInferenceSource } from '../ai/hybridRunner';
 import { profileCsvData } from '../csv/profiler';
 import { parseAndProfileCsv } from '../csv/parserClient';
@@ -528,5 +529,34 @@ describe('Hybrid AI Reliability, Timeout, Consent & Fallback Tests (Mocked SDK /
       2,
       expect.objectContaining({ mode: InferenceMode.ONLY_IN_CLOUD })
     );
+  });
+
+  it('Scenario 16: Default, fallback, and AI chart specs never plot PII columns such as payment_card', async () => {
+    const retail = SAMPLE_DATASETS.find((d) => d.id === 'retail-intelligence')!;
+    const profile = await parseAndProfileCsv(retail.csvContent, 'retail-intelligence.csv', retail.csvContent.length);
+
+    const defaults = generateDefaultCharts(profile);
+    const fallbacks = buildDeterministicFallbackCharts(profile);
+    const rejectedAiPii = validateAndMaterializeChartProposals(
+      [
+        {
+          title: 'Unsafe Card Sum',
+          description: 'Should be rejected',
+          type: 'bar',
+          xAxisColumn: 'region',
+          yAxisColumn: 'payment_card',
+          aggregate: 'sum',
+        },
+      ],
+      profile
+    );
+
+    expect(rejectedAiPii.length).toBe(0);
+    for (const c of [...defaults, ...fallbacks]) {
+      expect(c.xAxisLabel).not.toBe('payment_card');
+      expect(c.yAxisLabel).not.toBe('payment_card');
+      expect(c.xAxisLabel).not.toBe('customer_email');
+      expect(c.yAxisLabel).not.toBe('customer_email');
+    }
   });
 });
