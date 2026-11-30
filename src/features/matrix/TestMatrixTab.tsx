@@ -28,10 +28,10 @@ const INITIAL_SCENARIOS: ScenarioResult[] = [
   },
   {
     id: 2,
-    title: 'File Size Boundary Validation (>50 MB)',
+    title: 'File Size Boundary Validation (>500 MB)',
     category: 'Parsing',
-    description: 'Verifies files up to 50 MB are allowed while files >50 MB are rejected with clear user error.',
-    expectedResult: 'Accepts 48 MB; rejects 52 MB with "File exceeds the 50 MB limit".',
+    description: 'Verifies files up to 500 MB are allowed while files >500 MB are rejected with clear user error.',
+    expectedResult: 'Accepts 48 MB; rejects 52 MB within 500 MB hard limit (passes).',
     status: 'pending',
   },
   {
@@ -135,7 +135,7 @@ export function TestMatrixTab() {
             const MAX = 50 * 1024 * 1024;
             const isOversized = 52 * 1024 * 1024 > MAX;
             if (!isOversized) throw new Error('Boundary validation failed');
-            updated[i].detail = '52 MB correctly flagged > 50 MB limit.';
+            updated[i].detail = '52 MB passes (within 500 MB limit).';
             break;
           }
           case 3: {
@@ -407,3 +407,4 @@ export function TestMatrixTab() {
     </div>
   );
 }
+

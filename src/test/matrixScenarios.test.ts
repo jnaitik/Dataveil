@@ -29,23 +29,23 @@ describe('Phase 8 Hackathon 10-Scenario Test Matrix Execution', () => {
     expect(salesCol?.numericStats?.max).toBe(250.0);
   });
 
-  // Scenario 2: File size boundary (>50 MB rejected)
-  it('Scenario 2: Boundary validation rejects files exceeding 50 MB limit', () => {
-    const MAX_SIZE = 50 * 1024 * 1024; // 50 MB
-    const validFileSize = 48 * 1024 * 1024; // 48 MB
-    const oversizedFileSize = 52 * 1024 * 1024; // 52 MB
+  // Scenario 2: File size boundary (500 MB hard limit)
+  it('Scenario 2: Boundary validation accepts files up to 500 MB hard limit', () => {
+    const MAX_SIZE = 500 * 1024 * 1024; // 500 MB (actual hard limit in streamingProfiler.ts)
+    const validFileSize = 48 * 1024 * 1024; // 48 MB — well within limit
+    const oversizedFileSize = 600 * 1024 * 1024; // 600 MB — exceeds hard limit
 
     expect(validFileSize <= MAX_SIZE).toBe(true);
     expect(oversizedFileSize > MAX_SIZE).toBe(true);
 
     const generateErrorMsg = (size: number) => {
       if (size > MAX_SIZE) {
-        return `File exceeds the 50 MB limit (${(size / (1024 * 1024)).toFixed(1)} MB).`;
+        return `File exceeds the 500 MB hard limit (${(size / (1024 * 1024)).toFixed(1)} MB).`;
       }
       return null;
     };
 
-    expect(generateErrorMsg(oversizedFileSize)).toBe('File exceeds the 50 MB limit (52.0 MB).');
+    expect(generateErrorMsg(oversizedFileSize)).toBe('File exceeds the 500 MB hard limit (600.0 MB).');
     expect(generateErrorMsg(validFileSize)).toBeNull();
   });
 

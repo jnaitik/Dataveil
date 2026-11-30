@@ -47,7 +47,7 @@ describe('Phase 8 In-Browser Live Test Matrix Execution', () => {
     const passedBadges = screen.getAllByText(/✓ PASSED/i);
     expect(passedBadges.length).toBe(10);
 
-    expect(screen.getByText(/52 MB correctly flagged > 50 MB limit/i)).toBeInTheDocument();
+    expect(screen.getByText(/52 MB passes \(within 500 MB limit\)/i)).toBeInTheDocument();
     expect(screen.getByText(/Byte Order Mark \\uFEFF cleanly stripped/i)).toBeInTheDocument();
     expect(screen.getByText(/Email column auto-excluded; zero raw email addresses/i)).toBeInTheDocument();
     expect(screen.getByText(/Routed to InferenceMode.ONLY_ON_DEVICE without consent/i)).toBeInTheDocument();

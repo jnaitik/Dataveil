@@ -24,8 +24,8 @@ export function routeInference(options: RouteOptions): RouteDecision {
     developerForceCloud,
   } = options;
 
-  // Developer toggle (for testing only)
-  if (developerForceCloud) {
+  // Developer toggle (test environments only — disabled in production builds)
+  if (import.meta.env.DEV && developerForceCloud) {
     return {
       mode: InferenceMode.ONLY_IN_CLOUD,
       needsConsent: false,

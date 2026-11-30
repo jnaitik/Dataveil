@@ -58,7 +58,7 @@ export function DataPrivacyModal({ isOpen, onClose }: DataPrivacyModalProps) {
               <span>⚡</span> 100% In-Browser Worker
             </div>
             <p className="text-emerald-800/80 text-[11px] leading-relaxed">
-              Files up to 50 MB are parsed and profiled on your computer inside a dedicated Web Worker. The raw file never touches our backend or Firestore.
+              Files up to 500 MB are parsed and profiled on your computer inside a dedicated Web Worker. The raw file never touches our backend or Firestore.
             </p>
           </div>
 
@@ -134,7 +134,7 @@ export function DataPrivacyModal({ isOpen, onClose }: DataPrivacyModalProps) {
           <div className="space-y-0.5">
             <div className="text-xs font-bold text-sky-400">99.99% Data Reduction Ratio</div>
             <p className="text-[11px] text-slate-300">
-              A 50 MB dataset (500,000 rows) is reduced to a ~1.8 KB statistical summary before any AI inference.
+              A 500 MB dataset (500,000 rows) is reduced to a ~1.8 KB statistical summary before any AI inference.
             </p>
           </div>
           <div className="text-right">
@@ -157,3 +157,4 @@ export function DataPrivacyModal({ isOpen, onClose }: DataPrivacyModalProps) {
     </div>
   );
 }
+

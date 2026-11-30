@@ -34,7 +34,7 @@ By coupling a **client-side Web Worker** for streaming chunk parsing and determi
 │                                                                        │
 │   ┌───────────────────┐               ┌────────────────────────────┐   │
 │   │   User Upload     │               │     Web Worker Engine      │   │
-│   │ (CSV up to 50 MB) │ ────────────> │  • PapaParse chunk stream  │   │
+│   │ (CSV up to 500 MB) │ ────────────> │  • PapaParse chunk stream  │   │
 │   └───────────────────┘               │  • Type inference (5 types)│   │
 │                                       │  • Deterministic IQR stats │   │
 │                                       └──────────────┬─────────────┘   │
@@ -84,7 +84,7 @@ By coupling a **client-side Web Worker** for streaming chunk parsing and determi
 ## 🛡️ Core Features
 
 ### 1. 📊 Profile Module (Zero AI)
-- **Streaming Web Worker Parser**: Processes up to 50 MB / 500,000 rows without blocking the main UI thread.
+- **Streaming Web Worker Parser**: Processes up to 500 MB / 500,000 rows without blocking the main UI thread.
 - **Deterministic Statistical Profiling**: Inferred column data types (`number`, `text`, `date`, `boolean`, `mixed`), missing value rates, unique counts, min, max, mean, median, standard deviation, and Tukey IQR outlier detection.
 - **Interactive Visualizations**: Instant time-series line charts and categorical frequency histograms generated via Recharts without any AI calls.
 - **Sensitive PII Detection**: Proactively flags emails, SSNs, phone numbers, and passport/credit card patterns.
@@ -120,7 +120,7 @@ By coupling a **client-side Web Worker** for streaming chunk parsing and determi
 | # | Scenario | Category | Expected Behavior | Live Status |
 | :-: | :--- | :--- | :--- | :-: |
 | **1** | Clean CSV Parsing & Statistical Profiling | `Parsing` | Instant profile (<1s), 100% clean quality score, exact numeric statistics | `✓ PASSED` |
-| **2** | File Size Boundary Validation (>50 MB) | `Parsing` | Accepts 48 MB; rejects 52 MB with *"File exceeds the 50 MB limit"* | `✓ PASSED` |
+| **2** | File Size Boundary Validation (>500 MB) | `Parsing` | Accepts files within 500 MB hard limit; rejects files >500 MB | `✓ PASSED` |
 | **3** | Malformed & Ragged Rows Fault Tolerance | `Parsing` | Graceful handling with zero crashes; missing cells logged accurately | `✓ PASSED` |
 | **4** | UTF-8 Byte Order Mark (BOM) Sanitization | `Parsing` | BOM `\uFEFF` character stripped; first column name is clean UTF-8 | `✓ PASSED` |
 | **5** | High-PII Dataset Auto-Exclusion Guard | `Privacy` | Zero raw PII values present in AI payload; column marked as Excluded | `✓ PASSED` |
@@ -270,3 +270,4 @@ Dataveil enforces defense-in-depth across client, network, and backend layers:
 ## ⚖️ License
 
 Distributed under the MIT License. See `LICENSE` for more information.
+
