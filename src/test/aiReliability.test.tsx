@@ -479,4 +479,54 @@ describe('Hybrid AI Reliability, Timeout, Consent & Fallback Tests (Mocked SDK /
       })
     );
   });
+
+  it('Scenario 15: ExplainTab routes to PREFER_IN_CLOUD when user grants consent after on-device timeout', async () => {
+    (window as unknown as { LanguageModel: unknown }).LanguageModel = {
+      availability: vi.fn().mockResolvedValue('available'),
+    };
+
+    const createSpy = vi
+      .spyOn(aiClientModule, 'createModelInstance')
+      .mockImplementation((opts) => {
+        if (opts?.mode === InferenceMode.ONLY_ON_DEVICE) {
+          return {
+            generateContent: vi.fn().mockRejectedValue(
+              new DOMException('AI inference request timed out after 30s.', 'TimeoutError')
+            ),
+          } as unknown as aiClientModule.GenerativeModel;
+        }
+        return {
+          generateContent: vi.fn().mockResolvedValue({
+            response: {
+              text: () => '### Cloud Overview\nSmall 6-row sales table.',
+              inferenceSource: 'in_cloud',
+            },
+          }),
+        } as unknown as aiClientModule.GenerativeModel;
+      });
+
+    const timeoutProfile = { ...buildSalesProfile(), fileName: 'sales-timeout-test.csv' };
+    const onLogUpdate = vi.fn();
+    render(<ExplainTab profile={timeoutProfile} preferredMode="private" onLogUpdate={onLogUpdate} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explain Dataset' }));
+    await waitFor(() => {
+      expect(screen.getByText('Cloud Inference Consent Required')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use cloud for this request (one time)' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Small 6-row sales table/i)).toBeInTheDocument();
+      expect(screen.getByText('In the cloud')).toBeInTheDocument();
+    });
+
+    expect(createSpy).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ mode: InferenceMode.ONLY_ON_DEVICE })
+    );
+    expect(createSpy).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ mode: InferenceMode.ONLY_IN_CLOUD })
+    );
+  });
 });

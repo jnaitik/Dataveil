@@ -37,14 +37,22 @@ export function routeInference(options: RouteOptions): RouteDecision {
 
   // 1. Private Mode (Strict default: NEVER send to cloud without explicit consent)
   if (userSetting === 'private') {
+    if (hasCloudConsent) {
+      // When the device model is already flagged 'available' (e.g., user escalated after an
+      // on-device timeout or oversized prompt), use ONLY_IN_CLOUD so the Firebase SDK does not
+      // silently fall back to the stalled on-device model and mask cloud API/App Check errors.
+      return {
+        mode: isDeviceModelAvailable ? InferenceMode.ONLY_IN_CLOUD : InferenceMode.PREFER_IN_CLOUD,
+        needsConsent: false,
+        reason: !isDeviceModelAvailable
+          ? 'On-device unavailable; one-time cloud consent granted'
+          : payloadLength > limit
+            ? 'Payload exceeds on-device budget; one-time cloud consent granted'
+            : 'One-time cloud consent granted (cloud fallback after on-device escalation)',
+      };
+    }
+
     if (!isDeviceModelAvailable) {
-      if (hasCloudConsent) {
-        return {
-          mode: InferenceMode.PREFER_IN_CLOUD,
-          needsConsent: false,
-          reason: 'On-device unavailable; one-time cloud consent granted',
-        };
-      }
       return {
         mode: InferenceMode.ONLY_ON_DEVICE,
         needsConsent: true,
@@ -53,13 +61,6 @@ export function routeInference(options: RouteOptions): RouteDecision {
     }
 
     if (payloadLength > limit) {
-      if (hasCloudConsent) {
-        return {
-          mode: InferenceMode.PREFER_IN_CLOUD,
-          needsConsent: false,
-          reason: 'Payload exceeds on-device budget; one-time cloud consent granted',
-        };
-      }
       return {
         mode: InferenceMode.ONLY_ON_DEVICE,
         needsConsent: true,
@@ -76,20 +77,19 @@ export function routeInference(options: RouteOptions): RouteDecision {
   }
 
   // 2. Auto Mode (Optional setting, off by default)
+  if (hasCloudConsent) {
+    return {
+      mode: isDeviceModelAvailable ? InferenceMode.ONLY_IN_CLOUD : InferenceMode.PREFER_IN_CLOUD,
+      needsConsent: false,
+      reason: 'Auto mode: Cloud execution with consent',
+    };
+  }
+
   if (payloadLength <= limit && isDeviceModelAvailable) {
     return {
       mode: InferenceMode.PREFER_ON_DEVICE,
       needsConsent: false,
       reason: 'Auto mode: Payload within local budget and device available',
-    };
-  }
-
-  // If payload exceeds limit or device unavailable in Auto mode
-  if (hasCloudConsent) {
-    return {
-      mode: InferenceMode.PREFER_IN_CLOUD,
-      needsConsent: false,
-      reason: 'Auto mode: Cloud execution with consent',
     };
   }
 

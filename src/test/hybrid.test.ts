@@ -65,6 +65,18 @@ describe('Phase 4 Hybrid AI Router & Consent Verification', () => {
     expect(decision.needsConsent).toBe(false);
   });
 
+  it('routes to ONLY_IN_CLOUD when user grants explicit consent while device model reports available', () => {
+    const decision = routeInference({
+      userSetting: 'private',
+      payloadLength: 500,
+      hasCloudConsent: true,
+      isDeviceModelAvailable: true,
+    });
+
+    expect(decision.mode).toBe(InferenceMode.ONLY_IN_CLOUD);
+    expect(decision.needsConsent).toBe(false);
+  });
+
   it('safely checks device model availability without throwing in test environment', async () => {
     const status = await checkDeviceModelAvailability();
     expect(typeof status).toBe('string');
